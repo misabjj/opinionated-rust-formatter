@@ -336,7 +336,7 @@ impl Layout<'_> {
             if blank
                 && let Some((trailing, next)) = space.split_once('\n')
                 && (trailing.trim().is_empty()
-                    || trailing.trim_start().starts_with("//"))
+                || trailing.trim_start().starts_with("//"))
                 && next.trim_start_matches([' ', '\t']).starts_with("//")
             {
                 let line_start = start + trailing.len() + 1;
@@ -574,6 +574,27 @@ impl Layout<'_> {
         if let Ok(tokens) = self.source[range.clone()].parse() {
             self.shift_tokens(tokens, range.start, self.indent as isize);
         }
+    }
+
+    fn outdent_range(&mut self, range: Range<usize>, columns: usize) {
+        if columns == 0 {
+            return;
+        }
+
+        let Ok(tokens) = self.source[range.clone()].parse() else {
+            return;
+        };
+
+        // A chain may have gained new lines before its enclosing expression moved.
+        let padding = " ".repeat(columns);
+
+        for (_, (_, text)) in self.edits.range_mut(range.clone()) {
+            if text.contains('\n') && text.ends_with(&padding) {
+                text.truncate(text.len() - columns);
+            }
+        }
+
+        self.shift_tokens(tokens, range.start, -(columns as isize));
     }
 
     fn indent_inline_expression(
@@ -860,6 +881,17 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         self.whitespace(previous, brackets.close(), &closing);
     }
 
+    fn visit_expr_if(&mut self, branch: &'tree syn::ExprIf) {
+        self.conditional(branch);
+        visit::visit_expr_if(self, branch);
+        self.align_condition(&branch.cond, branch.if_token.span);
+    }
+
+    fn visit_expr_while(&mut self, repeat: &'tree syn::ExprWhile) {
+        visit::visit_expr_while(self, repeat);
+        self.align_condition(&repeat.cond, repeat.while_token.span);
+    }
+
     fn visit_expr_match(&mut self, expression: &'tree syn::ExprMatch) {
         self.match_arms(expression);
         visit::visit_expr_match(self, expression);
@@ -889,8 +921,6 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             Expr::Assign(assignment) if !skipped(&assignment.attrs) => {
                 self.wrap_fallible_chain(&assignment.right);
             }
-
-            Expr::If(branch) => self.conditional(branch),
 
             Expr::Binary(binary) => {
                 self.space_around(

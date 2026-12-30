@@ -1,5 +1,6 @@
 use super::{Layout, line_break};
-use syn::{Expr, spanned::Spanned};
+use proc_macro2::Span;
+use syn::{BinOp, Expr, spanned::Spanned};
 
 pub(super) fn macro_matches(
     input: syn::parse::ParseStream<'_>,
@@ -32,6 +33,93 @@ pub(super) fn matches_pattern(
 }
 
 impl Layout<'_> {
+    pub(super) fn align_condition(&mut self, condition: &Expr, keyword: Span) {
+        if keyword.start().line != condition.span().end().line {
+            self.align_logical_terms(
+                condition,
+                self.line_indent(keyword) + self.indent,
+                0,
+            );
+        }
+    }
+
+    // Follow the boolean expression only. Calls and closures have their own layout.
+    fn align_logical_terms(
+        &mut self,
+        term: &Expr,
+        indent: usize,
+        shift: usize,
+    ) {
+        match term {
+            Expr::Paren(group) => {
+                self.align_logical_terms(&group.expr, indent, shift)
+            }
+
+            Expr::Binary(binary)
+                if matches!(binary.op, BinOp::And(_) | BinOp::Or(_))
+            => {
+                self.align_logical_terms(&binary.left, indent, shift);
+
+                let operator = binary.op.span();
+                let mut right_shift = shift;
+
+                let left = binary.left.span();
+
+                if left.end().line < operator.start().line {
+                    right_shift =
+                        self.align_logical_operator(left, operator, indent);
+                }
+
+                self.align_logical_terms(&binary.right, indent, right_shift);
+            }
+
+            _ if shift > 0 => {
+                self.outdent_range(term.span().byte_range(), shift)
+            }
+
+            _ => {}
+        }
+    }
+
+    fn align_logical_operator(
+        &mut self,
+        left: Span,
+        operator: Span,
+        indent: usize,
+    ) -> usize {
+        let shift = self.line_indent(operator).saturating_sub(indent);
+
+        if shift == 0 {
+            return 0;
+        }
+
+        let start = left.byte_range().end;
+        let gap = &self.source[start..operator.byte_range().start];
+
+        let Some((mut above, prefix)) = gap.rsplit_once('\n') else {
+            return 0;
+        };
+
+        if !prefix.trim_matches(' ').is_empty() || prefix.len() < shift {
+            return 0;
+        }
+
+        self.shift_token(operator, 0, -(shift as isize));
+
+        // Move only adjacent line comments at the operator's original indent.
+        while let Some((previous, line)) = above.rsplit_once('\n')
+            && line
+                .strip_prefix(prefix)
+                .is_some_and(|text| text.starts_with("//"))
+        {
+            let comment = start + previous.len() + 1;
+            self.edits.insert(comment, (comment + shift, String::new()));
+            above = previous;
+        }
+
+        shift
+    }
+
     pub(super) fn conditional(&mut self, branch: &syn::ExprIf) {
         let condition = branch.cond.span();
         let braces = branch.then_branch.brace_token.span;
@@ -139,7 +227,6 @@ impl Layout<'_> {
 
         let start = keyword.byte_range().start;
         let end = condition.byte_range().end;
-        let header = &self.source[start..end];
 
         let first_break = self
             .edits
@@ -163,20 +250,7 @@ impl Layout<'_> {
         self.whitespace(pattern, keyword, " ");
         let remove = self.line_indent(keyword).saturating_sub(base);
 
-        if remove > 0
-            && let Ok(tokens) = header.parse()
-        {
-            // Chain wrapping can add line breaks before the guard moves up.
-            let padding = " ".repeat(remove);
-
-            for (_, (_, text)) in self.edits.range_mut(start..end) {
-                if text.contains('\n') && text.ends_with(&padding) {
-                    text.truncate(text.len() - remove);
-                }
-            }
-
-            self.shift_tokens(tokens, start, -(remove as isize));
-        }
+        self.outdent_range(start..end, remove);
     }
 
     pub(super) fn match_arms(&mut self, expression: &syn::ExprMatch) {
@@ -215,6 +289,48 @@ impl Layout<'_> {
 #[cfg(test)]
 mod tests {
     use super::super::apply;
+
+    #[test]
+    fn aligns_nested_conditions_at_two_spaces_without_changing_literals() {
+        let input = r##"fn poll() {
+  while running
+    && (message == r#"urgent
+      // literal text"#
+      // Check the queue before sleeping.
+      || (enabled
+        && queue
+          .accepts(r#"first
+          || literal text"#)
+          .any(|entry| {
+            entry.ready()
+              || entry.pending()
+          })))
+  {
+    consume();
+  }
+}"##;
+
+        let expected = r##"fn poll() {
+  while running
+    && (message == r#"urgent
+      // literal text"#
+    // Check the queue before sleeping.
+    || (enabled
+    && queue
+      .accepts(r#"first
+          || literal text"#)
+      .any(|entry| {
+        entry.ready()
+          || entry.pending()
+      })))
+  {
+    consume();
+  }
+}"##;
+
+        assert_eq!(apply(input, 2).unwrap(), expected);
+        assert_eq!(apply(expected, 2).unwrap(), expected);
+    }
 
     #[test]
     fn formats_control_flow_when_rustfmt_skips_a_closure() {

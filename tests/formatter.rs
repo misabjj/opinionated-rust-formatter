@@ -45,6 +45,67 @@ fn formatted(input: &str) -> String {
 }
 
 #[test]
+fn aligns_nested_boolean_operators_and_their_method_chains() {
+    let source = r#"fn refresh() {
+    if reset {
+        for item in &prices {
+            if item["active"] == true
+                && !keep.contains(price)
+                && (managed_prices.contains(price)
+                    || item["product"]
+                        .as_str()
+                        .is_some_and(|id| managed_products.contains(id)))
+            {
+                obsolete.push(price.to_owned());
+            }
+        }
+    }
+}
+"#;
+
+    let expected = source
+        .replace("                    ||", "                ||")
+        .replace("                        .", "                    .");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn aligns_reversed_boolean_groups_with_newly_wrapped_chains() {
+    let source = r#"fn check() {
+    if user.is_administrator()
+        || (user.has_membership() && (settings.enabled() || policy.lookup().resolve().is_allowed()))
+    {
+        allow();
+    }
+
+    if done && (ready || pending) {
+        run();
+    }
+}
+"#;
+
+    let expected = r#"fn check() {
+    if user.is_administrator()
+        || (user.has_membership()
+        && (settings.enabled() || policy
+            .lookup()
+            .resolve()
+            .is_allowed()))
+    {
+        allow();
+    }
+
+    if done && (ready || pending) {
+        run();
+    }
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn applies_chain_spacing_once_at_each_statement_boundary() {
     let source = r#"async fn process() {
     let source = read();

@@ -109,7 +109,7 @@ impl Layout<'_> {
         for pair in items.windows(2) {
             if let [Item::Use(previous), Item::Use(next)] = pair
                 && (self.is_multiline(previous.tree.span())
-                    || self.is_multiline(next.tree.span()))
+                || self.is_multiline(next.tree.span()))
             {
                 self.gap(previous.span(), next.span(), true);
             }

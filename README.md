@@ -102,6 +102,8 @@ vendor, node_modules and symlinks.
   with the statement they describe.
 - Space the `=` in `if let` and `while let` conditions. Put the opening brace
   on its own line aligned with `if` when the condition spans multiple lines.
+- Align line-leading `&&` and `||` in multiline `if` and `while` conditions,
+  including inside parentheses. Indent chained methods one level further.
 - Expand compact `if`, `else` and `match` bodies. Apply the same `match`
   rules inside macro arguments. Space binary operators, match arrows and
   pattern alternatives, including those in `matches!`.
