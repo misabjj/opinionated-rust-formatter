@@ -93,6 +93,9 @@ vendor, node_modules and symlinks.
   when another statement precedes it.
 - Separate control flow, `return`, `continue` and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
+- When a long or multiline tuple is the only argument, keep the opening
+  and closing parentheses paired, put one element per line and add a final
+  comma inside the tuple. Keep short calls in the tuple inline when they fit.
 - Remove blank lines between call arguments when no comment intervenes.
 - Split chains with at least three method calls before each method dot.
   Also split two-method chains when a closure spans multiple lines or

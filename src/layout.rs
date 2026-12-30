@@ -1,4 +1,5 @@
 mod control;
+mod tuples;
 mod width;
 use anyhow::{Context, Result};
 use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
@@ -657,6 +658,12 @@ impl Layout<'_> {
         parens: syn::token::Paren,
         args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
     ) {
+        if args.len() == 1
+            && let Some(Expr::Tuple(tuple)) = args.first()
+        {
+            self.tuple_argument(parens, tuple);
+        }
+
         if args.len() == 1
             && let Some(Expr::Macro(argument)) = args.first()
             && let Some(object) = json_container(&argument.mac)

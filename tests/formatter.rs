@@ -880,3 +880,61 @@ fn splits_fallible_chains_in_typed_bindings_and_reassignments() {
 
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn expands_a_multiline_tuple_as_one_method_argument() {
+    let source = r#"fn load() {
+    let modules = CourseModule::for_course(id)
+        .order_by(CourseModule::position.asc())
+        .order_by(CourseModule::id.asc())
+        .select_column(CourseModule::id)
+        .add_select(
+            (CourseModule::parent_id,CourseModule::title,CourseModule::description,CourseModule::position,
+            db::raw!(
+                "COALESCE(release_mode,CASE WHEN parent_id IS NULL THEN 'immediate' ELSE 'inherit' END)"
+            ).alias(
+                "release_mode"
+            ),
+            CourseModule::release_delay_days,CourseModule::release_at,thumbnail.alias(
+                "thumbnail_id"
+            ))
+        )
+        .get::<Module>().await?;
+}
+"#;
+
+    let expected = r#"fn load() {
+    let modules = CourseModule::for_course(id)
+        .order_by(CourseModule::position.asc())
+        .order_by(CourseModule::id.asc())
+        .select_column(CourseModule::id)
+        .add_select((
+            CourseModule::parent_id,
+            CourseModule::title,
+            CourseModule::description,
+            CourseModule::position,
+            db::raw!(
+                "COALESCE(release_mode,CASE WHEN parent_id IS NULL THEN 'immediate' ELSE 'inherit' END)"
+            ).alias("release_mode"),
+            CourseModule::release_delay_days,
+            CourseModule::release_at,
+            thumbnail.alias("thumbnail_id"),
+        ))
+        .get::<Module>().await?;
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn keeps_short_tuples_and_singletons_compact() {
+    let source = "fn submit() {
+    send((first, second));
+    send((only,));
+    send(());
+}
+";
+
+    assert_eq!(formatted(source), source);
+}
