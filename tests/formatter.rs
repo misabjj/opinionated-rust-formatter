@@ -71,6 +71,46 @@ fn formats_awaited_create_inside_transaction() {
 }
 
 #[test]
+fn splits_method_chains_in_macro_struct_fields() {
+    let source = r#"async fn duplicate() {
+    create!(CheckoutSettings {
+        product_id: id.clone(),
+        collect_phone: settings.as_ref().is_some_and(|row| row.collect_phone),
+        collect_tax_id: settings.as_ref().is_some_and(|row| row.collect_tax_id),
+        ..
+    })
+    .await?;
+}
+"#;
+
+    let expected = source.replace(
+        "settings.as_ref().is_some_and",
+        "settings\n            .as_ref()\n            .is_some_and",
+    );
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn splits_field_chains_without_expanding_short_bindings_or_single_methods() {
+    let source = r#"fn build() {
+    let name = input.trim().to_owned();
+    let entry = Entry {
+        name: input.trim().to_owned(),
+        code: value.clone(),
+    };
+}
+"#;
+
+    let expected = source.replace(
+        "name: input.trim().to_owned()",
+        "name: input\n            .trim()\n            .to_owned()",
+    );
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn keeps_comments_and_unrelated_macro_awaits() {
     let input = r#"async fn store() {
     let row = create!(Record {

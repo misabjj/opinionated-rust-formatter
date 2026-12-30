@@ -113,6 +113,8 @@ vendor, node_modules and symlinks.
   comma inside the tuple. Keep short calls in the tuple inline when they fit.
 - Remove blank lines between call arguments when no comment intervenes.
 - Split chains with at least three method calls before each method dot.
+  In struct literal fields, split chains of two or more methods, including
+  struct literals passed to macros such as `create!`.
   Also split two-method chains when a closure spans multiple lines or
   when the right-hand side of a `let` binding or reassignment ends in `?`.
   Leave a blank line after the expanded assignment. Count only method calls

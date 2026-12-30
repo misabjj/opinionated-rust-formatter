@@ -856,6 +856,14 @@ impl Layout<'_> {
         }
     }
 
+    fn wrap_field_chain(&mut self, field: &syn::FieldValue) {
+        let calls = methods(&field.expr);
+
+        if calls.len() >= 2 && !skipped(&field.attrs) {
+            self.wrap_methods(&field.expr, calls);
+        }
+    }
+
     fn wrap_fallible_chain(&mut self, value: &Expr) {
         if let Some(calls) = fallible_chain(value) {
             self.wrap_methods(value, calls);
@@ -960,6 +968,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
                 if let Some(colon) = field.colon_token {
                     self.whitespace(field.member.span(), colon.span, "");
                     self.inline_space(colon.span, field.expr.span());
+                    self.wrap_field_chain(field);
                 }
             }
         }
@@ -1158,6 +1167,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_pat_or(self, pattern);
+    }
+
+    fn visit_field_value(&mut self, field: &'tree syn::FieldValue) {
+        self.wrap_field_chain(field);
+        visit::visit_field_value(self, field);
     }
 
     fn visit_expr_match(&mut self, expression: &'tree syn::ExprMatch) {
