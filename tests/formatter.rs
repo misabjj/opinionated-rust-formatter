@@ -310,3 +310,36 @@ fn preserves_json_values_and_trailing_commas() {
 
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn expands_nested_json_in_a_transaction_result() {
+    let source = r#"fn create() {
+    transaction(|| {
+        Ok(json!({"id":post, "body":body, "author":{"id":uid, "name":user.name}, "likesCount":0, "commentsCount":0, "isLiked":false, "canDelete":true, "attachments":files, "createdAt":created}))
+    })
+}"#;
+
+    let expected = r#"fn create() {
+    transaction(|| {
+        Ok(
+            json!({
+                "id": post,
+                "body": body,
+                "author": {
+                    "id": uid,
+                    "name": user.name
+                },
+                "likesCount": 0,
+                "commentsCount": 0,
+                "isLiked": false,
+                "canDelete": true,
+                "attachments": files,
+                "createdAt": created
+            })
+        )
+    })
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
