@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, HashSet};
 use syn::{
     Attribute, Expr, ImplItem, Item, Stmt, TraitItem,
@@ -16,6 +16,7 @@ pub fn apply(source: &str, indent: usize) -> Result<String> {
         indent,
         edits: BTreeMap::new(),
         chains: HashSet::new(),
+        wrapped_objects: HashSet::new(),
     };
 
     layout.visit_file(&file);
@@ -38,10 +39,11 @@ pub fn apply(source: &str, indent: usize) -> Result<String> {
 }
 
 struct Layout<'source> {
-    source: &'source str,
-    indent: usize,
-    edits:  BTreeMap<usize, (usize, String)>,
-    chains: HashSet<usize>,
+    source:          &'source str,
+    indent:          usize,
+    edits:           BTreeMap<usize, (usize, String)>,
+    chains:          HashSet<usize>,
+    wrapped_objects: HashSet<usize>,
 }
 
 fn skipped(attributes: &[Attribute]) -> bool {
@@ -84,6 +86,26 @@ fn methods(mut value: &Expr) -> Vec<Span> {
             _ => return dots,
         }
     }
+}
+
+fn json_object(invocation: &syn::Macro) -> Option<Group> {
+    if invocation.path.segments.last()?.ident != "json" {
+        return None;
+    }
+
+    let mut tokens = invocation.tokens.clone().into_iter();
+    let TokenTree::Group(object) = tokens.next()? else {
+        return None;
+    };
+
+    (tokens.next().is_none() && has_json_fields(&object)).then_some(object)
+}
+
+fn has_json_fields(group: &Group) -> bool {
+    let mut tokens = group.stream().into_iter();
+    group.delimiter() == Delimiter::Brace
+        && matches!(tokens.next(), Some(TokenTree::Literal(_)))
+        && matches!(tokens.next(), Some(TokenTree::Punct(colon)) if colon.as_char() == ':')
 }
 
 fn awaited_create(
@@ -188,15 +210,19 @@ impl Layout<'_> {
         }
     }
 
-    fn binding_breaks(&self, binding: &syn::Local) -> (String, String) {
-        let start = binding.let_token.span.byte_range().start;
+    fn line_indent(&self, span: Span) -> usize {
+        let start = span.byte_range().start;
 
         let line = self.source[..start]
             .rsplit('\n')
             .next()
             .unwrap_or_default();
 
-        let base = line.len() - line.trim_start().len();
+        line.len() - line.trim_start().len()
+    }
+
+    fn binding_breaks(&self, binding: &syn::Local) -> (String, String) {
+        let base = self.line_indent(binding.let_token.span);
         (
             format!("\n{}", " ".repeat(base + self.indent)),
             format!("\n{}", " ".repeat(base)),
@@ -284,6 +310,51 @@ impl Layout<'_> {
         self.edits.insert(start, (end, format!("{prefix}{indent}")));
     }
 
+    fn json_fields(&mut self, object: &Group, base: usize) {
+        let field_indent = base + self.indent;
+        let field_break = format!("\n{}", " ".repeat(field_indent));
+
+        let tokens: Vec<_> = object
+            .stream()
+            .into_iter()
+            .collect();
+
+        let mut previous = object.span_open();
+
+        for (index, token) in tokens.iter().enumerate() {
+            let starts_field = index == 0
+                || matches!(&tokens[index - 1], TokenTree::Punct(comma) if comma.as_char() == ',');
+
+            if starts_field
+                && let [
+                    TokenTree::Literal(key),
+                    TokenTree::Punct(colon),
+                    value,
+                    ..,
+                ] = &tokens[index..]
+                && colon.as_char() == ':'
+            {
+                self.whitespace(previous, key.span(), &field_break);
+                self.whitespace(key.span(), colon.span(), "");
+                self.whitespace(colon.span(), value.span(), " ");
+
+                if let TokenTree::Group(nested) = value
+                    && has_json_fields(nested)
+                {
+                    self.json_fields(nested, field_indent);
+                }
+            }
+
+            previous = token.span();
+        }
+
+        self.whitespace(
+            previous,
+            object.span_close(),
+            &format!("\n{}", " ".repeat(base)),
+        );
+    }
+
     fn macro_commas(&mut self, tokens: TokenStream) {
         let mut tokens = tokens.into_iter().peekable();
 
@@ -306,8 +377,41 @@ impl Layout<'_> {
 
     fn arguments(
         &mut self,
+        parens: syn::token::Paren,
         args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
     ) {
+        if args.len() == 1
+            && let Some(Expr::Macro(argument)) = args.first()
+            && let Some(object) = json_object(&argument.mac)
+        {
+            let base = self.line_indent(parens.span.open());
+            let indent = base + self.indent;
+            self.whitespace(
+                parens.span.open(),
+                argument.span(),
+                &format!("\n{}", " ".repeat(indent)),
+            );
+            self.whitespace(
+                args.span(),
+                parens.span.close(),
+                &format!("\n{}", " ".repeat(base)),
+            );
+            // rustfmt may add a trailing comma only on the first pass.
+            if let Some(comma) =
+                args
+                    .pairs()
+                    .next()
+                    .and_then(|pair| pair.punct().copied())
+            {
+                let range = comma.span().byte_range();
+                self.edits.insert(range.start, (range.end, String::new()));
+            }
+
+            self.wrapped_objects
+                .insert(object.span_open().byte_range().start);
+            self.json_fields(&object, indent);
+        }
+
         for (pair, next) in args.pairs().zip(args.iter().skip(1)) {
             if let Some(comma) = pair.punct() {
                 self.inline_space(comma.span(), next.span());
@@ -331,14 +435,7 @@ impl Layout<'_> {
             return;
         }
 
-        let start = value.span().byte_range().start;
-        let line =
-            &self.source[..start]
-                .rsplit('\n')
-                .next()
-                .unwrap_or_default();
-
-        let base = line.len() - line.trim_start().len();
+        let base = self.line_indent(value.span());
         let indent = " ".repeat(base + self.indent);
 
         for dot in dots {
@@ -360,6 +457,14 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     fn visit_macro(&mut self, invocation: &'tree syn::Macro) {
         if invocation.path.is_ident("macro_rules") {
             return;
+        }
+
+        if let Some(object) = json_object(invocation)
+            && !self
+                .wrapped_objects
+                .contains(&object.span_open().byte_range().start)
+        {
+            self.json_fields(&object, self.line_indent(invocation.span()));
         }
 
         self.macro_commas(invocation.tokens.clone());
@@ -495,10 +600,10 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 
     fn visit_expr(&mut self, value: &'tree Expr) {
         match value {
-            Expr::Call(call) => self.arguments(&call.args),
+            Expr::Call(call) => self.arguments(call.paren_token, &call.args),
 
             Expr::MethodCall(call) => {
-                self.arguments(&call.args);
+                self.arguments(call.paren_token, &call.args);
                 self.chain(value);
             }
 

@@ -59,6 +59,8 @@ vendor, node_modules and symlinks.
   and comments around the initializer.
 - Add a blank line after a multiline `let` binding or struct assignment.
   Consecutive short bindings stay together.
+- Expand nonempty `json!` objects with quoted keys, one field per line.
+  Put the macro on its own line when it is the only call argument.
 - Expand awaited `create!(Model { ... , .. })` bindings. Put `..` on its own
   line and keep `}).await?;` together.
 - Expand nonempty `let ... else` blocks and put spaces around top-level

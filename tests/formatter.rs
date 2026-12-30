@@ -264,3 +264,49 @@ fn keeps_crlf_and_ignores_macro_contents() {
 
     assert!(result.contains("println!(\"{{}}\");\r\n\r\n    return;"));
 }
+
+#[test]
+fn expands_json_inside_method_calls() {
+    let source = r#"fn add() {
+    files.push(json!({"id":id,"name":row.original_name,"mimeType":row.mime_type,
+                "sizeBytes":row.size_bytes,"url":format!("/communities/{site}/media/{id}")}));
+}"#;
+
+    let expected = r#"fn add() {
+    files.push(
+        json!({
+            "id": id,
+            "name": row.original_name,
+            "mimeType": row.mime_type,
+            "sizeBytes": row.size_bytes,
+            "url": format!("/communities/{site}/media/{id}")
+        })
+    );
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn preserves_json_values_and_trailing_commas() {
+    let source = r#"fn send() {
+    deliver(serde_json::json!({"author":{"name":lookup(first,second)},"url":"a,b:c",}));
+    let empty = json!({});
+}"#;
+
+    let expected = r#"fn send() {
+    deliver(
+        serde_json::json!({
+            "author": {
+                "name": lookup(first, second)
+            },
+            "url": "a,b:c",
+        })
+    );
+    let empty = json!({});
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
