@@ -169,14 +169,26 @@ impl Layout<'_> {
         if self
             .source
             .get(start..end)
-            .is_some_and(|text| text.trim().is_empty())
+            .is_some_and(|text| text != replacement && text.trim().is_empty())
         {
             self.edits.insert(start, (end, replacement.to_owned()));
         }
     }
 
-    fn create_binding(&mut self, binding: &syn::Local) {
+    fn format_binding(&mut self, binding: &syn::Local) {
         let Some(init) = &binding.init else { return };
+        let pattern = binding.pat.span();
+        let equals = init.eq_token.span;
+        let value = init.expr.span();
+
+        if pattern.end().line == equals.start().line {
+            self.whitespace(pattern, equals, " ");
+        }
+
+        if equals.end().line == value.start().line {
+            self.whitespace(equals, value, " ");
+        }
+
         let Some((wait, invocation, record, defaults)) =
             awaited_create(&init.expr)
         else {
@@ -195,8 +207,6 @@ impl Layout<'_> {
         let closing_break = format!("\n{}", " ".repeat(base));
         let braces = record.brace_token.span;
         let delimiter = invocation.delimiter.span();
-        self.whitespace(binding.pat.span(), init.eq_token.span, " ");
-        self.whitespace(init.eq_token.span, invocation.path.span(), " ");
         self.whitespace(delimiter.open(), record.path.span(), "");
         self.whitespace(record.path.span(), braces.open(), " ");
         let mut previous = braces.open();
@@ -297,7 +307,7 @@ impl Layout<'_> {
 impl<'tree> Visit<'tree> for Layout<'_> {
     fn visit_local(&mut self, binding: &'tree syn::Local) {
         if !skipped(&binding.attrs) {
-            self.create_binding(binding);
+            self.format_binding(binding);
             visit::visit_local(self, binding);
         }
     }
@@ -412,6 +422,41 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 #[cfg(test)]
 mod tests {
     use super::apply;
+
+    #[test]
+    fn spaces_bindings_in_compact_closures() {
+        let input = r#"async fn store() {
+    let result=db::transaction(async |transaction| {
+        let created=row.created_at.or_abort(500)?;
+        let mut files   =Vec::new();
+        let (first, last): Pair=  split();
+    }).await?;
+}"#;
+
+        let expected = r#"async fn store() {
+    let result = db::transaction(async |transaction| {
+        let created = row.created_at.or_abort(500)?;
+        let mut files = Vec::new();
+        let (first, last): Pair = split();
+    }).await?;
+}"#;
+
+        assert_eq!(apply(input, 4).unwrap(), expected);
+        assert_eq!(apply(expected, 4).unwrap(), expected);
+    }
+
+    #[test]
+    fn keeps_initializer_breaks_and_comments() {
+        let source = r#"fn run() {
+    let created =
+        row.created_at.or_abort(500)?;
+
+    let value /* note */ = /* keep */ read();
+    let pending: String;
+}"#;
+
+        assert_eq!(apply(source, 4).unwrap(), source);
+    }
 
     #[test]
     fn expands_create_when_rustfmt_leaves_a_closure_compact() {

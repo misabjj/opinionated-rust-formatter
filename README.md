@@ -55,6 +55,8 @@ vendor, node_modules and symlinks.
 
 - Expand nonempty functions and methods and separate adjacent declarations.
 - Expand struct literals and align nearby fields using rustfmt.
+- Use one space on each side of `=` in `let` bindings, preserving line breaks
+  and comments around the initializer.
 - Add a blank line after a multiline `let` binding or struct assignment.
   Consecutive short bindings stay together.
 - Expand awaited `create!(Model { ... , .. })` bindings. Put `..` on its own
