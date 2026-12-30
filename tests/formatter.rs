@@ -630,6 +630,96 @@ fn separates_local_structs_from_following_bindings() {
 }
 
 #[test]
+fn indents_multiline_array_elements_without_an_inner_trailing_comma() {
+    let source = r#"fn save() {
+    CreatorSite::upsert(
+        [row!(CreatorSite {
+            id: site.to_string(),
+            user_id: uid.to_string(),
+            organization_id: Some(id.clone()),
+            name: name,
+            facebook_url: facebook,
+            instagram_url: instagram,
+            youtube_url: youtube,
+            twitter_url: twitter,
+        })],
+        [CreatorSite::organization_id],
+    );
+}
+"#;
+
+    let expected = r#"fn save() {
+    CreatorSite::upsert(
+        [
+            row!(CreatorSite {
+                id: site.to_string(),
+                user_id: uid.to_string(),
+                organization_id: Some(id.clone()),
+                name: name,
+                facebook_url: facebook,
+                instagram_url: instagram,
+                youtube_url: youtube,
+                twitter_url: twitter,
+            })
+        ],
+        [CreatorSite::organization_id],
+    );
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn expands_arrays_after_formatting_elements_and_keeps_short_arrays_inline() {
+    let source = r#"fn build() {
+    let rows = [json!({"id": first}), json!({"id": second})];
+    let keys = [first, second];
+}
+"#;
+
+    let expected = r#"fn build() {
+    let rows = [
+        json!({
+            "id": first
+        }),
+        json!({
+            "id": second
+        }),
+    ];
+
+    let keys = [first, second];
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn indents_nested_arrays_after_expanding_a_single_element() {
+    let source = r#"fn build() {
+    let records = [[json!({"id": key})]];
+    let keys = [key];
+}
+"#;
+
+    let expected = r#"fn build() {
+    let records = [
+        [
+            json!({
+                "id": key
+            })
+        ]
+    ];
+
+    let keys = [key];
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn expands_json_arrays_of_objects() {
     let source = r#"fn checkout() {
     let payload = json!({

@@ -221,11 +221,11 @@ fn format_source(
     path: &Path,
     options: &config::Options,
 ) -> Result<String> {
-    let (mut output, expanded_fields) = format_pass(source, path, options)?;
+    let (mut output, needs_reformat) = format_pass(source, path, options)?;
 
     // Shorter lines can let rustfmt finish a previously skipped block.
     if layout::wrap(&mut output, options.width, options.indent)?
-        || expanded_fields
+        || needs_reformat
     {
         (output, _) = format_pass(&output, path, options)?;
         layout::wrap(&mut output, options.width, options.indent)?;

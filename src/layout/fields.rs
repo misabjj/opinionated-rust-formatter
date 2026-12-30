@@ -144,7 +144,7 @@ impl Layout<'_> {
             let field = pair.value();
 
             if expanded {
-                self.expanded_fields |=
+                self.needs_reformat |=
                     previous.end().line == field.key.start().line;
                 self.whitespace(previous, field.key, &field_break);
             }

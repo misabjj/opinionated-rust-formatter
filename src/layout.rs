@@ -54,9 +54,9 @@ pub fn format_layout(
 
     layout.visit_file(&file);
 
-    let expanded = layout.expanded_fields;
+    let needs_reformat = layout.needs_reformat;
 
-    Ok((layout.render(), expanded))
+    Ok((layout.render(), needs_reformat))
 }
 
 impl Layout<'_> {
@@ -69,7 +69,7 @@ impl Layout<'_> {
             imports: imports::ImportLayouts::default(),
             chains: HashSet::new(),
             wrapped_objects: HashSet::new(),
-            expanded_fields: false,
+            needs_reformat: false,
         }
     }
 
@@ -102,7 +102,7 @@ struct Layout<'source> {
     imports: imports::ImportLayouts,
     chains: HashSet<usize>,
     wrapped_objects: HashSet<usize>,
-    expanded_fields: bool,
+    needs_reformat: bool,
 }
 
 fn skipped(attributes: &[Attribute]) -> bool {
@@ -350,6 +350,10 @@ fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
         }
 
         Expr::Return(_) | Expr::Continue(_) => !after,
+
+        Expr::Array(_) => {
+            (after || reassignment) && layout.is_multiline(inner.span())
+        }
 
         Expr::Struct(literal) => {
             after && literal.span().start().line != literal.span().end().line
@@ -839,6 +843,24 @@ impl Layout<'_> {
         self.shift_tokens(tokens, offset, self.indent as isize);
     }
 
+    fn indent_array_element(&mut self, element: Span) {
+        let range = element.byte_range();
+        let padding = " ".repeat(self.indent);
+
+        // Include new lines introduced by nested expressions in this pass.
+        for (&start, (end, text)) in self.edits.range_mut(range.clone()) {
+            if text.contains('\n') && !self.source[start..*end].contains('\n') {
+                text.push_str(&padding);
+            }
+        }
+
+        if element.start().line != element.end().line
+            && let Ok(tokens) = self.source[range.clone()].parse()
+        {
+            self.indent_tokens(tokens, range.start);
+        }
+    }
+
     fn shift_tokens(
         &mut self,
         tokens: TokenStream,
@@ -1195,6 +1217,45 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     fn visit_field_value(&mut self, field: &'tree syn::FieldValue) {
         self.wrap_field_chain(field);
         visit::visit_field_value(self, field);
+    }
+
+    fn visit_expr_array(&mut self, array: &'tree syn::ExprArray) {
+        if skipped(&array.attrs) {
+            return;
+        }
+
+        visit::visit_expr_array(self, array);
+
+        if !array
+            .elems
+            .iter()
+            .any(|element| self.is_multiline(element.span()))
+        {
+            return;
+        }
+
+        let brackets = array.bracket_token.span;
+        let (body, closing) = self.indented_breaks(brackets.open());
+        let mut previous = brackets.open();
+
+        for pair in array.elems.pairs() {
+            let element = pair.value().span();
+
+            if previous.end().line == element.start().line
+                && self.source
+                    [previous.byte_range().end..element.byte_range().start]
+                    .trim()
+                    .is_empty()
+            {
+                self.indent_array_element(element);
+                self.needs_reformat |= array.elems.len() > 1;
+            }
+
+            self.whitespace(previous, element, &body);
+            previous = pair.punct().map_or(element, |comma| comma.span());
+        }
+
+        self.whitespace(previous, brackets.close(), &closing);
     }
 
     fn visit_expr_match(&mut self, expression: &'tree syn::ExprMatch) {

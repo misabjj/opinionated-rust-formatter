@@ -66,6 +66,8 @@ vendor, node_modules and symlinks.
 - Expand multiline struct patterns and patterns with three or more entries.
   Keep renamed fields and `..` intact, then separate the binding from the next statement.
 - Expand struct literals and align nearby fields using rustfmt.
+- When an array contains a multiline element, put each element on its own
+  indented line and align the closing bracket with the opening line.
 - Use one space on each side of `=` in `let` bindings, preserving line breaks
   and comments around the initializer.
 - Separate multiline assignments with a blank line on each side, including
