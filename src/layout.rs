@@ -1,5 +1,6 @@
 mod control;
 mod fields;
+mod imports;
 mod patterns;
 mod tuples;
 mod width;
@@ -7,12 +8,14 @@ use anyhow::{Context, Result};
 use fields::{Fields, MacroArgument};
 use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, HashSet};
+
 use syn::{
     Attribute, Expr, ImplItem, Item, Stmt, TraitItem,
     parse::Parser,
     spanned::Spanned,
     visit::{self, Visit},
 };
+
 pub use width::wrap;
 
 #[cfg(test)]
@@ -26,10 +29,11 @@ fn apply_with_width(
     indent: usize,
     width: usize,
 ) -> Result<String> {
-    format_layout(source, indent, width).map(|(output, _)| output)
+    format_layout(source, source, indent, width).map(|(output, _)| output)
 }
 
 pub fn format_layout(
+    original: &str,
     source: &str,
     indent: usize,
     width: usize,
@@ -38,6 +42,16 @@ pub fn format_layout(
         syn::parse_file(source).context("could not parse rustfmt output")?;
 
     let mut layout = Layout::new(source, indent, width);
+
+    if original != source
+        && original
+            .lines()
+            .any(|line| line.contains("use ") && line.contains('{'))
+        && let Ok(input) = syn::parse_file(original)
+    {
+        layout.imports.visit_file(&input);
+    }
+
     layout.visit_file(&file);
 
     let expanded = layout.expanded_fields;
@@ -52,6 +66,7 @@ impl Layout<'_> {
             indent,
             width,
             edits: BTreeMap::new(),
+            imports: imports::ImportLayouts::default(),
             chains: HashSet::new(),
             wrapped_objects: HashSet::new(),
             expanded_fields: false,
@@ -84,6 +99,7 @@ struct Layout<'source> {
     indent: usize,
     width: usize,
     edits: BTreeMap<usize, (usize, String)>,
+    imports: imports::ImportLayouts,
     chains: HashSet<usize>,
     wrapped_objects: HashSet<usize>,
     expanded_fields: bool,
@@ -251,6 +267,10 @@ fn awaited_create(
 }
 
 fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
+    if let Stmt::Item(Item::Use(import)) = statement {
+        return layout.is_multiline(import.tree.span());
+    }
+
     let Some(value) = expression(statement) else {
         return !after && matches!(statement, Stmt::Item(Item::Struct(_)));
     };
@@ -1009,6 +1029,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_file(self, file);
+        self.separate_imports(&file.items);
+    }
+
+    fn visit_item_use(&mut self, import: &'tree syn::ItemUse) {
+        self.restore_import(import);
     }
 
     fn visit_item_struct(&mut self, item: &'tree syn::ItemStruct) {
@@ -1036,6 +1061,10 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     fn visit_item_mod(&mut self, module: &'tree syn::ItemMod) {
         if !skipped(&module.attrs) {
             visit::visit_item_mod(self, module);
+
+            if let Some((_, items)) = &module.content {
+                self.separate_imports(items);
+            }
         }
     }
 

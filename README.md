@@ -58,6 +58,8 @@ vendor, node_modules and symlinks.
 - Expand nonempty functions and methods and separate adjacent declarations.
 - Separate groups of local `use` declarations from surrounding statements
   with a blank line. Keep leading comments with the imports.
+- Preserve multiline grouped imports and separate them from neighboring
+  imports with a blank line, including inside functions and inline modules.
 - Use one space before field types in all struct declarations. Insert a blank
   line before a local struct and its attributes after another statement.
 - Expand multiline struct patterns and patterns with three or more entries.

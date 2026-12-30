@@ -796,6 +796,78 @@ fn separates_chains_before_leading_comments() {
 }
 
 #[test]
+fn preserves_and_separates_multiline_local_imports() {
+    let source = r#"fn lookup() {
+    use super::organization::Organization;
+    use laravel::{
+        db,
+        prelude::*,
+    };
+    let record = lookup_record();
+}
+"#;
+
+    let expected = source
+        .replace("Organization;\n", "Organization;\n\n")
+        .replace("};\n", "};\n\n");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn preserves_vertical_imports_with_crlf_and_sorted_members() {
+    let source = "use crate::config::Config;\r\nuse db::{\r\n    query,\r\n    col,\r\n};\r\n";
+    let expected = "use crate::config::Config;\r\n\r\nuse db::{\r\n    col,\r\n    query,\r\n};\r\n";
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn separates_multiline_imports_in_files_and_inline_modules() {
+    let source = r#"use crate::config::Config;
+use laravel::{
+    db,
+    prelude::*,
+};
+use std::io;
+
+mod nested {
+    use crate::models::Product;
+    // Shared database utilities.
+    use laravel::{
+        db,
+        prelude::*,
+    };
+}
+"#;
+
+    let expected = source
+        .replace("Config;\n", "Config;\n\n")
+        .replace("};\nuse", "};\n\nuse")
+        .replace("Product;\n", "Product;\n\n");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn keeps_short_imports_compact_even_if_another_scope_expands_them() {
+    let source = r#"use crate::settings::Settings;
+use laravel::{db, prelude::*};
+
+fn lookup() {
+    use crate::models::Product;
+    use laravel::{
+        db,
+        prelude::*,
+    };
+}
+"#;
+
+    let expected = source.replace("Product;\n", "Product;\n\n");
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn separates_local_imports_from_following_code() {
     let source = r#"fn lookup() {
     use crate::db::col;

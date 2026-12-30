@@ -4,6 +4,7 @@ mod layout;
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use ignore::WalkBuilder;
+
 use std::{
     fs,
     io::{self, Write},
@@ -284,5 +285,5 @@ fn format_pass(
     written?;
     let formatted = String::from_utf8(result.stdout)?;
 
-    layout::format_layout(&formatted, options.indent, options.width)
+    layout::format_layout(source, &formatted, options.indent, options.width)
 }
