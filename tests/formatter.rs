@@ -550,7 +550,34 @@ fn expands_chains_with_json_closures_inside_json_fields() {
 }
 
 #[test]
-fn separates_expanded_json_assignments_from_previous_statements() {
+fn separates_multiline_assignments_including_breaks_after_equals() {
+    let source = r#"fn configure() {
+    config.queue.add_connection(
+        "database",
+        DatabaseQueue::from_env(env)
+            .table(table("DB_QUEUE_TABLE", "membree_jobs")),
+    );
+    config.queue.failed = DatabaseFailedJobs::from_env(env)
+        .table(table("DB_QUEUE_FAILED_TABLE", "membree_failed_jobs"))
+        .into();
+    config.queue.batches.table =
+        table("DB_QUEUE_BATCH_TABLE", "membree_job_batches");
+    config.queue.batches.jobs_table =
+        table("DB_QUEUE_BATCH_JOBS_TABLE", "membree_job_batch_jobs");
+    config.ready = true;
+    config.enabled = true;
+}
+"#;
+
+    let expected = source
+        .replace(";\n    config.queue.", ";\n\n    config.queue.")
+        .replace(";\n    config.ready", ";\n\n    config.ready");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn separates_expanded_json_assignments_from_surrounding_statements() {
     let source = r#"fn checkout() {
     let receipt = &checkout.return_url;
     payload["back_urls"] = json!({
@@ -563,7 +590,10 @@ fn separates_expanded_json_assignments_from_previous_statements() {
 }
 "#;
 
-    let expected = source.replace("return_url;\n", "return_url;\n\n");
+    let expected = source
+        .replace("return_url;\n", "return_url;\n\n")
+        .replace("    });\n", "    });\n\n");
+
     assert_eq!(formatted(source), expected);
     let compact =
         formatted(r#"fn save(){prepare();payload["data"]=json!({"id":id});}"#);
@@ -931,6 +961,7 @@ fn splits_fallible_chains_in_typed_bindings_and_reassignments() {
         .ok()?;
 
     let url = url::Url::parse(&session.url).ok()?;
+
     state.count = input
         .trim()
         .parse::<usize>()?;

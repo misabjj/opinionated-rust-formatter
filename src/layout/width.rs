@@ -107,6 +107,7 @@ impl Wrapper<'_> {
             }
 
             previous = token.span();
+
             starts_argument = matches!(
                 &token,
                 TokenTree::Punct(mark) if mark.as_char() == ','
@@ -177,6 +178,7 @@ impl Wrapper<'_> {
                 pair.value().span(),
                 base + self.layout.indent,
             );
+
             previous = pair
                 .punct()
                 .map_or_else(|| pair.value().span(), |comma| comma.span());

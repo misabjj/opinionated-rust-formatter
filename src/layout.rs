@@ -269,10 +269,16 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         return true;
     }
 
-    let assignment =
-        matches!(statement, Stmt::Local(_) | Stmt::Expr(Expr::Assign(_), _));
+    let reassignment = matches!(statement, Stmt::Expr(Expr::Assign(_), _));
+    let binding = matches!(statement, Stmt::Local(_));
 
-    if after && assignment && fallible_chain(value).is_some() {
+    if reassignment
+        && statement.span().start().line != statement.span().end().line
+    {
+        return true;
+    }
+
+    if (reassignment || (after && binding)) && fallible_chain(value).is_some() {
         return true;
     }
 
@@ -306,9 +312,7 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         | Expr::Closure(_) => true,
 
         Expr::Macro(invocation) => {
-            !after
-                && matches!(statement, Stmt::Expr(Expr::Assign(_), _))
-                && json_container(&invocation.mac).is_some()
+            reassignment && json_container(&invocation.mac).is_some()
         }
 
         Expr::Return(_) | Expr::Continue(_) => !after,
@@ -328,7 +332,7 @@ fn separate(statement: &Stmt, after: bool) -> bool {
                 return true;
             }
 
-            if after || assignment {
+            if after || binding || reassignment {
                 return false;
             }
 

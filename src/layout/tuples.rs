@@ -27,6 +27,7 @@ impl Layout<'_> {
             let element = pair.value();
             self.whitespace(previous, element.span(), &element_break);
             self.compact_tuple_call(element, indent);
+
             previous = pair
                 .punct()
                 .map_or_else(|| element.span(), |comma| comma.span());

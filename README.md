@@ -65,9 +65,10 @@ vendor, node_modules and symlinks.
 - Expand struct literals and align nearby fields using rustfmt.
 - Use one space on each side of `=` in `let` bindings, preserving line breaks
   and comments around the initializer.
-- Add a blank line before assignments to expanded `json!` objects or arrays.
-- Add a blank line after a multiline `let` binding or struct assignment.
-  Consecutive short bindings stay together.
+- Separate multiline assignments with a blank line on each side, including
+  assignments that wrap after `=` or expand into a multiline `json!` value.
+- Add a blank line after a multiline `let` binding. Keep consecutive short
+  bindings and short assignments together.
 - Expand nonempty `json!` objects with quoted keys, one field per line.
   Put each object in a JSON array on its own indented block.
   Split method chains in JSON fields when a closure builds a nested `json!`
