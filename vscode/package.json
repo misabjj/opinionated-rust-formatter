@@ -3,8 +3,10 @@
   "displayName": "Opinionated Rust Formatter",
   "description": "Format Rust with rustfmt, aligned struct literals, spaced control flow and multiline method chains.",
   "publisher": "misabjj",
-  "version": "0.1.48",
+  "version": "0.1.49",
   "license": "MIT",
+  "icon": "icon.png",
+  "galleryBanner": { "color": "#3b0b12", "theme": "dark" },
   "keywords": ["rust", "rustfmt", "orustfmt", "format"],
   "repository": { "type": "git", "url": "https://github.com/misabjj/opinionated-rust-formatter.git", "directory": "vscode" },
   "bugs": { "url": "https://github.com/misabjj/opinionated-rust-formatter/issues" },
@@ -13,7 +15,7 @@
   "activationEvents": ["onLanguage:rust"],
   "extensionKind": ["workspace"],
   "main": "./extension.js",
-  "files": ["README.md", "LICENSE", "CHANGELOG.md", "extension.js", "orustfmt.schema.json", "bin/orustfmt*"],
+  "files": ["README.md", "LICENSE", "CHANGELOG.md", "extension.js", "icon.png", "orustfmt.schema.json", "bin/orustfmt*"],
   "capabilities": {
     "virtualWorkspaces": false,
     "untrustedWorkspaces": { "supported": false }
