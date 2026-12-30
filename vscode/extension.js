@@ -6,7 +6,7 @@ const { promisify } = require("node:util");
 
 async function initializeConfig(binary, folder) {
     await promisify(execFile)(binary, ["init"], { cwd: folder, windowsHide: true });
-    return path.join(folder, "orfmt.json");
+    return path.join(folder, "orustfmt.json");
 }
 
 function formatSource(binary, source, filename, signal, workspaceFolder) {
@@ -35,7 +35,7 @@ function formatSource(binary, source, filename, signal, workspaceFolder) {
 
 function activate(context) {
     const vscode = require("vscode");
-    const executable = process.platform === "win32" ? "orfmt.exe" : "orfmt";
+    const executable = process.platform === "win32" ? "orustfmt.exe" : "orustfmt";
     const binary = context.asAbsolutePath(path.join("bin", executable));
     const selector = [
         { language: "rust", scheme: "file" },
@@ -84,10 +84,10 @@ function activate(context) {
         vscode.commands.registerCommand("opinionatedRustFormatter.init", async () => {
             const folders = vscode.workspace.workspaceFolders;
             if (!folders?.length) {
-                return vscode.window.showWarningMessage("Open a folder to create orfmt.json.");
+                return vscode.window.showWarningMessage("Open a folder to create orustfmt.json.");
             }
             const folder = folders.length === 1 ? folders[0] :
-                await vscode.window.showWorkspaceFolderPick({ placeHolder: "Where should orfmt.json go?" });
+                await vscode.window.showWorkspaceFolderPick({ placeHolder: "Where should orustfmt.json go?" });
             if (!folder) return;
 
             try {

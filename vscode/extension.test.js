@@ -5,19 +5,19 @@ const fs = require("node:fs");
 const os = require("node:os");
 const { execFileSync } = require("node:child_process");
 const { formatSource, initializeConfig } = require("./extension");
-const binary = path.resolve("bin", process.platform === "win32" ? "orfmt.exe" : "orfmt");
+const binary = path.resolve("bin", process.platform === "win32" ? "orustfmt.exe" : "orustfmt");
 
 test("bundled formatter matches the extension version", () => {
-    assert.equal(execFileSync(binary, ["--version"], {encoding:"utf8"}).trim(), "orfmt " + require("./package.json").version);
+    assert.equal(execFileSync(binary, ["--version"], {encoding:"utf8"}).trim(), "orustfmt " + require("./package.json").version);
 });
 
 test("format the live buffer and respect configuration without writing to disk", async context => {
-    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "orfmt test "));
+    const folder = fs.mkdtempSync(path.join(os.tmpdir(), "orustfmt test "));
     context.after(() => fs.rmSync(folder, {recursive:true,force:true}));
     const file = path.join(folder, "demo.rs");
     const config = await initializeConfig(binary, folder);
     const defaults = JSON.parse(fs.readFileSync(config, "utf8"));
-    const schema = require("./orfmt.schema.json").properties;
+    const schema = require("./orustfmt.schema.json").properties;
     assert.equal(defaults.maxWidth, schema.maxWidth.default);
     assert.equal(defaults.indentSize, schema.indentSize.default);
     await assert.rejects(initializeConfig(binary, folder));

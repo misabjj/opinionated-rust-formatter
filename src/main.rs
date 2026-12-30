@@ -14,9 +14,9 @@ use std::{
 
 #[derive(Parser)]
 #[command(
-    name = "orfmt",
+    name = "orustfmt",
     version,
-    about = "Format Rust files or stdin. Run orfmt init to create orfmt.json."
+    about = "Format Rust files or stdin. Run orustfmt init to create orustfmt.json."
 )]
 struct Arguments {
     #[arg(
@@ -43,7 +43,7 @@ fn main() -> ExitCode {
         Ok(changed) => ExitCode::from(u8::from(changed)),
 
         Err(error) => {
-            eprintln!("orfmt: {error:#}");
+            eprintln!("orustfmt: {error:#}");
 
             ExitCode::from(2)
         }
@@ -58,14 +58,14 @@ fn run(arguments: Arguments) -> Result<bool> {
     {
         ensure!(
             arguments.paths.len() == 1 && !arguments.write && !arguments.check,
-            "usage: orfmt init"
+            "usage: orustfmt init"
         );
 
         fs::File::create_new(config::CONFIG)
-            .context("cannot create orfmt.json")?
+            .context("cannot create orustfmt.json")?
             .write_all(config::starter()?.as_bytes())?;
 
-        println!("Created orfmt.json");
+        println!("Created orustfmt.json");
 
         return Ok(false);
     }

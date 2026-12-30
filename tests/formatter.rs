@@ -6,7 +6,7 @@ use std::{
 };
 
 fn invoke(root: &Path, args: &[&str], input: &str) -> Output {
-    let mut process = Command::new(env!("CARGO_BIN_EXE_orfmt"))
+    let mut process = Command::new(env!("CARGO_BIN_EXE_orustfmt"))
         .current_dir(root)
         .args(args)
         .stdin(Stdio::piped())
@@ -254,7 +254,7 @@ trait Runner {
 
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
-    fs::write(root.join("orfmt.json"), r#"{"maxWidth":32}"#).unwrap();
+    fs::write(root.join("orustfmt.json"), r#"{"maxWidth":32}"#).unwrap();
     assert_eq!(run(root, &[], source), source);
 }
 
@@ -673,11 +673,26 @@ let dados=ação.um().dois().três();}
 }
 
 #[test]
+fn only_reads_the_current_configuration_filename() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("orfmt.json"), r#"{"ignore":["demo.rs"]}"#).unwrap();
+    let arguments = ["--stdin-filepath", "demo.rs"];
+    let source = "fn demo(){}";
+    assert_eq!(run(root, &arguments, source), "fn demo() {}\n");
+    run(root, &["init"], "");
+    let config = root.join("orustfmt.json");
+    assert!(config.is_file());
+    fs::write(config, r#"{"ignore":["demo.rs"]}"#).unwrap();
+    assert_eq!(run(root, &arguments, source), source);
+}
+
+#[test]
 fn config_and_exclusions() {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
     run(root, &["init"], "");
-    let config = root.join("orfmt.json");
+    let config = root.join("orustfmt.json");
     let starter = fs::read_to_string(&config).unwrap();
     assert!(starter.contains("\"maxWidth\": 80"));
     assert_eq!(invoke(root, &["init"], "").status.code(), Some(2));
@@ -689,7 +704,7 @@ fn config_and_exclusions() {
     .unwrap();
 
     fs::create_dir(root.join("src")).unwrap();
-    fs::write(root.join("src/orfmt.json"), r#"{"maxWidth":40}"#).unwrap();
+    fs::write(root.join("src/orustfmt.json"), r#"{"maxWidth":40}"#).unwrap();
     let result = run(
         root,
         &["--stdin-filepath", "src/demo.rs"],
@@ -735,7 +750,7 @@ fn invalid_options_do_not_write() {
         r#"{"maxWidth":0}"#,
         r#"{"unknown":true}"#,
     ] {
-        fs::write(root.join("orfmt.json"), config).unwrap();
+        fs::write(root.join("orustfmt.json"), config).unwrap();
         assert_eq!(invoke(root, &[], "").status.code(), Some(2));
     }
 }
@@ -858,15 +873,18 @@ fn wraps_macro_calls_at_the_configured_width() {
     assert!(default.lines().all(|line| line.len() <= 80), "{default}");
     assert_eq!(default, run(root, &[], &default));
 
-    fs::write(root.join("orfmt.json"), r#"{"maxWidth":120}"#).unwrap();
+    fs::write(root.join("orustfmt.json"), r#"{"maxWidth":120}"#).unwrap();
     let wide = run(root, &[], source);
     assert!(
         wide.contains(r#"validation_message(&user, "attachment_unavailable")"#)
     );
     assert!(wide.lines().any(|line| line.len() > 80));
 
-    fs::write(root.join("orfmt.json"), r#"{"maxWidth":48,"indentSize":2}"#)
-        .unwrap();
+    fs::write(
+        root.join("orustfmt.json"),
+        r#"{"maxWidth":48,"indentSize":2}"#,
+    )
+    .unwrap();
 
     let narrow = run(
         root,

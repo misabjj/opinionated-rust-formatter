@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.48
+
+The CLI is now `orustfmt`. Rename `orfmt.json` to `orustfmt.json` and update scripts. The old command and configuration filename are no longer supported.
+
 ## 0.1.47
 
 First public release of the Rust CLI and VS Code extension.

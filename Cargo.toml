@@ -1,6 +1,6 @@
 [package]
 name = "opinionated-rust-formatter"
-version = "0.1.47"
+version = "0.1.48"
 edition = "2024"
 license = "MIT"
 repository = "https://github.com/misabjj/opinionated-rust-formatter"
@@ -8,7 +8,7 @@ include = ["src/**", "tests/**", "Cargo.toml", "Cargo.lock", "README.md", "LICEN
 description = "Opinionated formatting for Rust with rustfmt and syntax-aware spacing"
 
 [[bin]]
-name = "orfmt"
+name = "orustfmt"
 path = "src/main.rs"
 
 [dependencies]

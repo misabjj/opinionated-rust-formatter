@@ -3,7 +3,7 @@ use ignore::gitignore::GitignoreBuilder;
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
-pub const CONFIG: &str = "orfmt.json";
+pub const CONFIG: &str = "orustfmt.json";
 pub const DEFAULT_WIDTH: usize = 80;
 const DEFAULT_INDENT: usize = 4;
 

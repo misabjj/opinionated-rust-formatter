@@ -3,9 +3,9 @@
   "displayName": "Opinionated Rust Formatter",
   "description": "Format Rust with rustfmt, aligned struct literals, spaced control flow and multiline method chains.",
   "publisher": "misabjj",
-  "version": "0.1.47",
+  "version": "0.1.48",
   "license": "MIT",
-  "keywords": ["rust", "rustfmt", "orfmt", "format"],
+  "keywords": ["rust", "rustfmt", "orustfmt", "format"],
   "repository": { "type": "git", "url": "https://github.com/misabjj/opinionated-rust-formatter.git", "directory": "vscode" },
   "bugs": { "url": "https://github.com/misabjj/opinionated-rust-formatter/issues" },
   "engines": { "vscode": "^1.85.0" },
@@ -13,7 +13,7 @@
   "activationEvents": ["onLanguage:rust"],
   "extensionKind": ["workspace"],
   "main": "./extension.js",
-  "files": ["README.md", "LICENSE", "CHANGELOG.md", "extension.js", "orfmt.schema.json", "bin/orfmt*"],
+  "files": ["README.md", "LICENSE", "CHANGELOG.md", "extension.js", "orustfmt.schema.json", "bin/orustfmt*"],
   "capabilities": {
     "virtualWorkspaces": false,
     "untrustedWorkspaces": { "supported": false }
@@ -24,7 +24,7 @@
       "category": "Opinionated Rust Formatter",
       "title": "Initialize Configuration"
     }],
-    "jsonValidation": [{ "fileMatch": "orfmt.json", "url": "./orfmt.schema.json" }]
+    "jsonValidation": [{ "fileMatch": "orustfmt.json", "url": "./orustfmt.schema.json" }]
   },
   "scripts": {
     "build": "node build.cjs",

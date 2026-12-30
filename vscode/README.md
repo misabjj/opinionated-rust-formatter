@@ -1,6 +1,6 @@
 # Opinionated Rust Formatter
 
-Format Rust files using the bundled orfmt CLI and your installed rustfmt.
+Format Rust files using the bundled orustfmt CLI and your installed rustfmt.
 Install rustfmt with `rustup component add rustfmt` and open a trusted
 workspace. Select **Format Document With… → Opinionated Rust Formatter**.
 
@@ -16,7 +16,7 @@ For formatting on save, add this to your workspace settings.
 ```
 
 Run **Opinionated Rust Formatter: Initialize Configuration** to create
-`orfmt.json`. Set `maxWidth` (default 80), `indentSize` (2 or 4), and
+`orustfmt.json`. Set `maxWidth` (default 80), `indentSize` (2 or 4), and
 `ignore` (gitignore-style patterns). Save the configuration to apply it on
 your next format. Ignored documents receive no edits.
 
@@ -30,6 +30,6 @@ your next format. Ignored documents receive no edits.
 
 The formatter separates control flow, wraps call chains, aligns multiline
 conditions and expands nested JSON. Use the same settings in CI with
-`orfmt --check .`.
+`orustfmt --check .`.
 
 [Formatting rules and standalone CLI](https://github.com/misabjj/opinionated-rust-formatter)

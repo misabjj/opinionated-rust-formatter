@@ -1,6 +1,6 @@
 # opinionated-rust-formatter
 
-`orfmt` formats Rust in the terminal and VS Code. It runs `rustfmt`, applies
+`orustfmt` formats Rust in the terminal and VS Code. It runs `rustfmt`, applies
 syntax-aware layout rules and checks that the result parses.
 
 [Install the VS Code extension][marketplace] · [Install the CLI](#cli-installation) · [Configure a project](#project-settings) · [All rules](#formatting)
@@ -26,17 +26,19 @@ Open a Rust file in a trusted workspace. Select **Format Document With…** →
 **Configure Default Formatter…** → **Opinionated Rust Formatter**.
 
 The extension bundles the CLI. Run **Opinionated Rust Formatter: Initialize Configuration**
-to create `orfmt.json`. See [format on save](vscode/README.md) or download a
+to create `orustfmt.json`. See [format on save](vscode/README.md) or download a
 [platform-specific VSIX](https://github.com/misabjj/opinionated-rust-formatter/releases/latest).
 
 ## CLI installation
+
+Upgrading from 0.1.47 or earlier? Replace `orfmt` with `orustfmt` in scripts and rename each `orfmt.json` to `orustfmt.json` to keep your settings. Only the new names work.
 
 With Rust 2024 support and Cargo installed, run
 
 ```sh
 rustup component add rustfmt
 cargo install --locked --git https://github.com/misabjj/opinionated-rust-formatter.git
-orfmt --version
+orustfmt --version
 ```
 
 For a local checkout, run `cargo install --path . --locked`.
@@ -46,12 +48,12 @@ normally installs commands into `~/.cargo/bin`.
 ## Usage
 
 ```sh
-orfmt init                 # Create orfmt.json without overwriting one
-orfmt src/main.rs          # Preview a file
-orfmt --check .            # List files that would change
-orfmt -w src tests         # Write changes in place
-orfmt < src/main.rs        # Format stdin
-orfmt --stdin-filepath src/main.rs < src/main.rs
+orustfmt init                 # Create orustfmt.json without overwriting one
+orustfmt src/main.rs          # Preview a file
+orustfmt --check .            # List files that would change
+orustfmt -w src tests         # Write changes in place
+orustfmt < src/main.rs        # Format stdin
+orustfmt --stdin-filepath src/main.rs < src/main.rs
 ```
 
 With `--check`, exit code 0 means no changes, 1 means differences, and 2
@@ -61,7 +63,7 @@ A failure can leave earlier files in a directory already formatted.
 
 ## Project settings
 
-Run `orfmt init` in your project root, then edit `orfmt.json`.
+Run `orustfmt init` in your project root, then edit `orustfmt.json`.
 
 ```json
 {
@@ -72,7 +74,7 @@ Run `orfmt init` in your project root, then edit `orfmt.json`.
 ```
 
 The starter file has an empty ignore list. Set `indentSize` to 2 or 4.
-`maxWidth` defaults to 80 columns. After rustfmt, orfmt wraps long calls,
+`maxWidth` defaults to 80 columns. After rustfmt, orustfmt wraps long calls,
 macro arguments and binary expressions using the configured indentation.
 The target width is a soft limit. Long strings, identifiers and comments may
 exceed it. Nested configurations inherit width and indentation and add their
@@ -187,7 +189,7 @@ metadata in the project directories and defaults to 2024. The installed
 rustfmt and local rustfmt.toml influence baseline formatting. Macros,
 strings and comments use rustfmt's handling. The spacing pass adjusts whitespace inside supported
 `create!` bindings and `invalid!` calls without changing their tokens. It checks syntax, not type correctness.
-Running `cargo fmt` after `orfmt` can undo these style choices.
+Running `cargo fmt` after `orustfmt` can undo these style choices.
 
 ## Development
 
