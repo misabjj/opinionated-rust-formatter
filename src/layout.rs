@@ -144,20 +144,19 @@ fn fallible_chain(value: &Expr) -> Option<Vec<&syn::ExprMethodCall>> {
     (calls.len() >= 2).then_some(calls)
 }
 
+fn has_multiline_closure(call: &syn::ExprMethodCall) -> bool {
+    call.args
+        .iter()
+        .any(|argument| {
+            matches!(argument, Expr::Closure(_))
+                && argument.span().start().line != argument.span().end().line
+        })
+}
+
 fn split_chain(calls: &[&syn::ExprMethodCall]) -> bool {
     calls.len() >= 3
         || (calls.len() == 2
-            && calls
-                .iter()
-                .any(|call| {
-                    call.args
-                        .iter()
-                        .any(|argument| {
-                            matches!(argument, Expr::Closure(_))
-                                && argument.span().start().line
-                                    != argument.span().end().line
-                        })
-                }))
+            && calls.iter().any(|call| has_multiline_closure(call)))
 }
 
 fn json_container(invocation: &syn::Macro) -> Option<Group> {
@@ -325,16 +324,24 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         Expr::MethodCall(_) => {
             let calls = methods(value);
 
-            split_chain(&calls)
-                || (!after
-                    && !assignment
-                    && calls.len() >= 2
-                    && calls
-                        .iter()
-                        .any(|call| {
-                            call.dot_token.span.start().line
-                                > call.receiver.span().end().line
-                        }))
+            if split_chain(&calls) {
+                return true;
+            }
+
+            if after || assignment {
+                return false;
+            }
+
+            match calls.as_slice() {
+                [call] => has_multiline_closure(call),
+
+                _ => calls
+                    .iter()
+                    .any(|call| {
+                        call.dot_token.span.start().line
+                            > call.receiver.span().end().line
+                    }),
+            }
         }
 
         _ => false,

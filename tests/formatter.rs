@@ -651,6 +651,35 @@ second"#
 }
 
 #[test]
+fn separates_standalone_methods_with_multiline_closures() {
+    let source = r#"fn configure() {
+    middleware.replace(laravel::cookie::EncryptCookies::except([
+        "appearance",
+        "sidebar_state",
+    ]));
+    middleware.web(|web| {
+        web.append(crate::http::locale::localize);
+        web.append(inertia::middleware(HandleInertiaRequests));
+    });
+}
+"#;
+
+    let expected = source.replace("]));\n", "]));\n\n");
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn keeps_inline_method_closures_compact() {
+    let source = r#"fn configure() {
+    registry.clear();
+    registry.add(|handler| handler.enable());
+}
+"#;
+
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
 fn separates_standalone_chains_wrapped_by_rustfmt() {
     let source = r#"fn configure() {
     app.with_routing(|routing, config| {
