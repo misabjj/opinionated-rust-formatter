@@ -512,7 +512,8 @@ impl Layout<'_> {
                     token,
                     TokenTree::Punct(dot) if dot.as_char() == '.'
                 )
-            }) {
+            })
+        {
             return;
         }
 
@@ -899,6 +900,23 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 
     fn visit_expr(&mut self, value: &'tree Expr) {
         match value {
+            Expr::Let(binding) => {
+                self.inline_space(binding.pat.span(), binding.eq_token.span);
+                self.inline_space(binding.eq_token.span, binding.expr.span());
+            }
+
+            Expr::If(branch)
+                if branch.if_token.span.start().line
+                    < branch.cond.span().end().line =>
+            {
+                let base = self.line_indent(branch.if_token.span);
+                self.whitespace(
+                    branch.cond.span(),
+                    branch.then_branch.brace_token.span.open(),
+                    &format!("\n{}", " ".repeat(base)),
+                );
+            }
+
             Expr::Closure(closure)
                 if matches!(*closure.body, Expr::Block(_)) =>
             {
@@ -922,6 +940,36 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 #[cfg(test)]
 mod tests {
     use super::apply;
+
+    #[test]
+    fn separates_multiline_if_conditions_from_the_body() {
+        let input = r#"async fn receive() {
+    if let Some(event)=event
+        && !super::webhook::record_event(
+            tx,
+            provider,
+            event,
+            connection,
+            order,
+            attempt,
+            payload
+        ).await? {
+        return Ok(true)
+    }
+
+    if let Some(order)=order {
+        process(order);
+    }
+}"#;
+
+        let expected = input
+            .replace(")=event", ") = event")
+            .replace(")=order", ") = order")
+            .replace(".await? {", ".await?\n    {");
+
+        assert_eq!(apply(input, 4).unwrap(), expected);
+        assert_eq!(apply(&expected, 4).unwrap(), expected);
+    }
 
     #[test]
     fn aligns_let_else_with_the_last_method_in_a_chain() {
