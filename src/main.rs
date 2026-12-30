@@ -43,6 +43,7 @@ fn main() -> ExitCode {
 
         Err(error) => {
             eprintln!("orfmt: {error:#}");
+
             ExitCode::from(2)
         }
     }
@@ -151,6 +152,7 @@ fn prepare(path: &Path) -> Result<Option<(String, String)>> {
 
     let source = fs::read_to_string(path)?;
     let output = format_source(&source, &absolute, &options)?;
+
     Ok(Some((source, output)))
 }
 
@@ -202,6 +204,7 @@ fn replace(path: &Path, source: &str, output: &str) -> Result<()> {
         path.display()
     );
     temp.persist(path)?;
+
     Ok(())
 }
 
@@ -271,5 +274,6 @@ fn format_pass(
     );
     written?;
     let formatted = String::from_utf8(result.stdout)?;
+
     layout::apply_with_width(&formatted, options.indent, options.width)
 }

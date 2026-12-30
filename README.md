@@ -89,6 +89,8 @@ vendor, node_modules and symlinks.
   on its own line aligned with `if` when the condition spans multiple lines.
 - Expand compact `if`, `else` and `match` bodies. Space binary operators,
   match arrows and pattern alternatives, including those in `matches!`.
+- Leave a blank line before a block’s final expression without a semicolon
+  when another statement precedes it.
 - Separate control flow, `return`, `continue` and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.

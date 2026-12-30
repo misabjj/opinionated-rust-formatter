@@ -8,6 +8,7 @@ pub(super) fn matches_pattern(
     input.parse::<syn::Token![,]>()?;
     let pattern = syn::Pat::parse_multi_with_leading_vert(input)?;
     input.parse::<proc_macro2::TokenStream>()?;
+
     Ok(pattern)
 }
 

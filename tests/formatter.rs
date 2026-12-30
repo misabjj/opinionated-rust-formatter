@@ -32,6 +32,7 @@ fn run(root: &Path, args: &[&str], input: &str) -> String {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+
     String::from_utf8(output.stdout).unwrap()
 }
 
@@ -39,6 +40,7 @@ fn formatted(input: &str) -> String {
     let directory = tempfile::tempdir().unwrap();
     let result = run(directory.path(), &[], input);
     assert_eq!(run(directory.path(), &[], &result), result);
+
     result
 }
 
@@ -769,6 +771,41 @@ async fn fetch() {
     let expected = source
         .replace("404)?;\n", "404)?;\n\n")
         .replace("encode(topic)?;\n", "encode(topic)?;\n\n");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn separates_block_tail_expressions_from_prior_statements() {
+    let source = r#"fn update() {
+    let changed = before != events.len();
+    Ok((events, changed))
+}
+
+fn reject() {
+    let error = error_message();
+    Err(error)
+}
+
+fn count() {
+    let total = entries.len();
+    total
+}
+
+fn process() {
+    let value = read();
+    send(value);
+}
+
+fn empty() {
+    Ok(())
+}
+"#;
+
+    let expected = source
+        .replace("events.len();\n", "events.len();\n\n")
+        .replace("error_message();\n", "error_message();\n\n")
+        .replace("entries.len();\n", "entries.len();\n\n");
 
     assert_eq!(formatted(source), expected);
 }

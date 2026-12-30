@@ -25,6 +25,7 @@ pub fn apply_with_width(
 
     let mut layout = Layout::new(source, indent, width);
     layout.visit_file(&file);
+
     Ok(layout.render())
 }
 
@@ -56,6 +57,7 @@ impl Layout<'_> {
         }
 
         output.push_str(&source[cursor..]);
+
         output
     }
 }
@@ -74,6 +76,7 @@ fn skipped(attributes: &[Attribute]) -> bool {
         .iter()
         .any(|attribute| {
             let path = attribute.path();
+
             path.segments.len() == 2
                 && path.segments[0].ident == "rustfmt"
                 && path.segments[1].ident == "skip"
@@ -170,6 +173,7 @@ fn expandable_json(group: &Group) -> bool {
     }
 
     let mut tokens = group.stream().into_iter();
+
     group.delimiter() == Delimiter::Brace
         && matches!(tokens.next(), Some(TokenTree::Literal(_)))
         && matches!(
@@ -328,6 +332,7 @@ impl Layout<'_> {
 
     fn indented_breaks(&self, anchor: Span) -> (String, String) {
         let base = self.line_indent(anchor);
+
         (
             format!("\n{}", " ".repeat(base + self.indent)),
             format!("\n{}", " ".repeat(base)),
@@ -902,13 +907,17 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             self.gap(last.span(), block.brace_token.span.close(), false);
         }
 
-        for pair in block.stmts.windows(2) {
+        for (index, pair) in block.stmts.windows(2).enumerate() {
+            let ends_with_value = index + 2 == block.stmts.len()
+                && matches!(pair[1], Stmt::Expr(_, None));
+
             let previous_is_import =
                 matches!(pair[0], Stmt::Item(Item::Use(_)));
 
             let next_is_import = matches!(pair[1], Stmt::Item(Item::Use(_)));
 
-            if previous_is_import != next_is_import
+            if ends_with_value
+                || previous_is_import != next_is_import
                 || separate(&pair[0], true)
                 || separate(&pair[1], false)
             {
