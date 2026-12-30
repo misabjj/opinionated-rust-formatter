@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use proc_macro2::{Spacing, Span, TokenTree};
+use proc_macro2::{Spacing, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, HashSet};
 use syn::{
     Attribute, Expr, ImplItem, Item, Stmt, TraitItem,
@@ -180,7 +180,10 @@ impl Layout<'_> {
     }
 
     fn inline_space(&mut self, left: Span, right: Span) {
-        if left.end().line == right.start().line {
+        // A multiline layout may already have scheduled a line break here.
+        if left.end().line == right.start().line
+            && !self.edits.contains_key(&left.byte_range().end)
+        {
             self.whitespace(left, right, " ");
         }
     }
@@ -281,12 +284,33 @@ impl Layout<'_> {
         self.edits.insert(start, (end, format!("{prefix}{indent}")));
     }
 
+    fn macro_commas(&mut self, tokens: TokenStream) {
+        let mut tokens = tokens.into_iter().peekable();
+
+        while let Some(token) = tokens.next() {
+            match token {
+                TokenTree::Group(group) => self.macro_commas(group.stream()),
+
+                TokenTree::Punct(comma) if comma.as_char() == ',' => {
+                    if let Some(next) = tokens.peek()
+                        && !matches!(next, TokenTree::Punct(mark) if mark.as_char() == '>')
+                    {
+                        self.inline_space(comma.span(), next.span());
+                    }
+                }
+
+                _ => {}
+            }
+        }
+    }
+
     fn arguments(
         &mut self,
         args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
     ) {
         for (pair, next) in args.pairs().zip(args.iter().skip(1)) {
             if let Some(comma) = pair.punct() {
+                self.inline_space(comma.span(), next.span());
                 self.gap(comma.span(), next.span(), false);
             }
         }
@@ -334,6 +358,12 @@ impl Layout<'_> {
 
 impl<'tree> Visit<'tree> for Layout<'_> {
     fn visit_macro(&mut self, invocation: &'tree syn::Macro) {
+        if invocation.path.is_ident("macro_rules") {
+            return;
+        }
+
+        self.macro_commas(invocation.tokens.clone());
+
         if !invocation
             .path
             .segments
@@ -498,12 +528,34 @@ mod tests {
     db::transaction(async |transaction| {
         for item in items {
             let Some(row) = row else {
-                invalid!(attachment_ids => crate::http::locale::validation_message(&user,"attachment_unavailable"));
+                invalid!(attachment_ids => crate::http::locale::validation_message(&user, "attachment_unavailable"));
             };
 
             save(row);
         }
     }).await?;
+}"#;
+
+        assert_eq!(apply(input, 4).unwrap(), expected);
+        assert_eq!(apply(expected, 4).unwrap(), expected);
+    }
+
+    #[test]
+    fn spaces_arguments_in_calls_and_nested_macros() {
+        let input = r#"fn check() {
+    send(first,second);
+    custom![first,second,inner!(key=>lookup(&user,"a,b")),];
+    invalid!(body => user.message(pair(1,2),"a,b"), name => nested!(one, two));
+    log(first,/* keep */second,
+        third,);
+}"#;
+
+        let expected = r#"fn check() {
+    send(first, second);
+    custom![first, second, inner!(key=>lookup(&user, "a,b")),];
+    invalid!(body => user.message(pair(1, 2), "a,b"), name => nested!(one, two));
+    log(first,/* keep */second,
+        third,);
 }"#;
 
         assert_eq!(apply(input, 4).unwrap(), expected);
@@ -570,7 +622,7 @@ mod tests {
     #[test]
     fn expands_create_when_rustfmt_leaves_a_closure_compact() {
         let input = r#"async fn store() {
-    let row=create!(Record{id:read(first, second),name, ..}).await?;
+    let row=create!(Record{id:read(first,second),name, ..}).await?;
     save(row);
 }"#;
 

@@ -63,6 +63,8 @@ vendor, node_modules and symlinks.
   line and keep `}).await?;` together.
 - Expand nonempty `let ... else` blocks and put spaces around top-level
   `=>` arrows in `invalid!` calls.
+- Put one space after inline argument commas in functions, methods and
+  macro invocations, including nested calls.
 - Separate control flow, explicit returns and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.
