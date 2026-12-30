@@ -394,3 +394,24 @@ fn skip(){custom!(first_argument,second_argument,third_argument,fourth_argument,
 
     assert_eq!(formatted(source), source);
 }
+
+#[test]
+fn separates_fallible_awaits_before_transactions_and_results() {
+    let source = r#"async fn delete() {
+    Site::access(&user, &site).await?;
+    let uid = user.id;
+    let post = str::ulid().to_string();
+    let scope = Site::access(&user, &site).await?;
+    db::transaction(async |_tx|{
+        CommunityPost::scoped(&site, &post).delete().await?;
+        Ok(())
+    }).await?;
+    Ok(Json(json!({"deletedPostId":post})))
+}"#;
+
+    let result = formatted(source);
+    assert!(result.contains("await?;\n\n    let uid = user.id;\n    let post"));
+    assert!(result.contains("await?;\n\n    db::transaction(async |_tx| {"));
+    assert!(result.contains("await?;\n\n        Ok(())"));
+    assert!(result.contains("await?;\n\n    Ok(Json("));
+}

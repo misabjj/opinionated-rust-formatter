@@ -187,6 +187,8 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         | Expr::Block(_)
         | Expr::Closure(_) => true,
 
+        Expr::Try(attempt) => after && matches!(*attempt.expr, Expr::Await(_)),
+
         Expr::Return(_) => !after,
 
         Expr::Struct(literal) => {
@@ -620,6 +622,12 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 
     fn visit_expr(&mut self, value: &'tree Expr) {
         match value {
+            Expr::Closure(closure)
+                if matches!(*closure.body, Expr::Block(_)) =>
+            {
+                self.inline_space(closure.or2_token.span, closure.body.span());
+            }
+
             Expr::Call(call) => self.arguments(call.paren_token, &call.args),
 
             Expr::MethodCall(call) => {
