@@ -24,9 +24,9 @@ struct Arguments {
         conflicts_with = "check",
         help = "Replace changed files atomically"
     )]
-    write:          bool,
+    write: bool,
     #[arg(long, help = "List changed paths and exit 1 if formatting differs")]
-    check:          bool,
+    check: bool,
     #[arg(
         long,
         conflicts_with = "paths",
@@ -34,7 +34,7 @@ struct Arguments {
     )]
     stdin_filepath: Option<PathBuf>,
     #[arg(value_name = "FILE_OR_DIRECTORY")]
-    paths:          Vec<PathBuf>,
+    paths: Vec<PathBuf>,
 }
 
 fn main() -> ExitCode {

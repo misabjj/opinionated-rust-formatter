@@ -415,3 +415,20 @@ fn separates_fallible_awaits_before_transactions_and_results() {
     assert!(result.contains("await?;\n\n        Ok(())"));
     assert!(result.contains("await?;\n\n    Ok(Json("));
 }
+
+#[test]
+fn uses_a_single_space_before_field_types() {
+    let source = r#"pub struct Post {
+    #[validate(max_length(10000))]
+    body:           Option<String>,
+    #[serde(default)]
+    #[validate(max_items(10))]
+    attachment_ids: Vec<String>,
+}
+"#;
+
+    assert_eq!(
+        formatted(source),
+        source.replace("body:           ", "body: ")
+    );
+}

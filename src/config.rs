@@ -14,15 +14,15 @@ pub const STARTER: &str = r#"{
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Settings {
-    max_width:   Option<usize>,
+    max_width: Option<usize>,
     indent_size: Option<usize>,
-    ignore:      Option<Vec<String>>,
+    ignore: Option<Vec<String>>,
 }
 
 #[derive(Debug)]
 pub struct Options {
-    pub width:   usize,
-    pub indent:  usize,
+    pub width: usize,
+    pub indent: usize,
     pub edition: String,
 }
 

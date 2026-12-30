@@ -44,7 +44,7 @@ pub fn wrap(source: &mut String, width: usize, indent: usize) -> Result<bool> {
 
 struct Wrapper<'source> {
     layout: Layout<'source>,
-    lines:  Vec<bool>,
+    lines: Vec<bool>,
 }
 
 impl Wrapper<'_> {

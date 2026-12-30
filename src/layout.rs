@@ -50,10 +50,10 @@ impl Layout<'_> {
 }
 
 struct Layout<'source> {
-    source:          &'source str,
-    indent:          usize,
-    edits:           BTreeMap<usize, (usize, String)>,
-    chains:          HashSet<usize>,
+    source: &'source str,
+    indent: usize,
+    edits: BTreeMap<usize, (usize, String)>,
+    chains: HashSet<usize>,
     wrapped_objects: HashSet<usize>,
 }
 
@@ -543,6 +543,22 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_file(self, file);
+    }
+
+    fn visit_item_struct(&mut self, item: &'tree syn::ItemStruct) {
+        if skipped(&item.attrs) {
+            return;
+        }
+
+        for field in &item.fields {
+            if let Some(colon) = field.colon_token
+                && !skipped(&field.attrs)
+            {
+                self.inline_space(colon.span, field.ty.span());
+            }
+        }
+
+        visit::visit_item_struct(self, item);
     }
 
     fn visit_item_fn(&mut self, function: &'tree syn::ItemFn) {
