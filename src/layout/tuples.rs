@@ -1,4 +1,4 @@
-use super::{Layout, skipped};
+use super::{CallArguments, Layout, comma_separated, line_break, skipped};
 use syn::{Expr, ExprTuple, spanned::Spanned, token::Paren};
 
 impl Layout<'_> {
@@ -18,22 +18,19 @@ impl Layout<'_> {
 
         let base = self.line_indent(outer.open());
         let indent = base + self.indent;
-        let element_break = format!("\n{}", " ".repeat(indent));
+        let element_break = line_break(indent);
         self.whitespace(outer.open(), inner.open(), "");
 
         let mut previous = inner.open();
 
-        for pair in tuple.elems.pairs() {
-            let element = pair.value();
+        for (element, end) in comma_separated(&tuple.elems) {
             self.whitespace(previous, element.span(), &element_break);
             self.compact_tuple_call(element, indent);
 
-            previous = pair
-                .punct()
-                .map_or_else(|| element.span(), |comma| comma.span());
+            previous = end;
         }
 
-        let closing = format!("\n{}", " ".repeat(base));
+        let closing = line_break(base);
 
         if tuple.elems.trailing_punct() {
             self.whitespace(previous, inner.close(), &closing);
@@ -58,16 +55,14 @@ impl Layout<'_> {
     }
 
     fn compact_tuple_call(&mut self, element: &Expr, indent: usize) {
-        let (parens, args) = match element {
-            Expr::MethodCall(call) => (call.paren_token.span, &call.args),
-
-            Expr::Call(call) => (call.paren_token.span, &call.args),
-
-            _ => return,
+        let Some(call) = CallArguments::from_expr(element) else {
+            return;
         };
 
-        if args.len() != 1
-            || args.trailing_punct()
+        let parens = call.parens.span;
+
+        if call.single().is_none()
+            || call.values.trailing_punct()
             || parens.open().start().line == parens.close().end().line
         {
             return;
@@ -83,14 +78,14 @@ impl Layout<'_> {
                 .unwrap_or_default()
                 .trim_start();
 
-        let argument = &self.source[args.span().byte_range()];
+        let argument = &self.source[call.values.span().byte_range()];
 
         if !argument.contains('\n')
             && indent + last_line.chars().count() + argument.chars().count() + 2
                 <= self.width
         {
-            self.whitespace(parens.open(), args.span(), "");
-            self.whitespace(args.span(), parens.close(), "");
+            self.whitespace(parens.open(), call.values.span(), "");
+            self.whitespace(call.values.span(), parens.close(), "");
         }
     }
 }

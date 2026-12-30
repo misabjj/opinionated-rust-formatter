@@ -1,4 +1,7 @@
-use super::{Layout, skipped};
+use super::{
+    CallArguments, Layout, comma_separated, line_break, skip, skipped,
+};
+
 use anyhow::{Context, Result};
 use proc_macro2::{Span, TokenStream, TokenTree};
 
@@ -58,11 +61,7 @@ impl Wrapper<'_> {
 
     fn split(&mut self, left: Span, right: Span, indent: usize) {
         if self.long(right) && left.end().line == right.start().line {
-            self.layout.whitespace(
-                left,
-                right,
-                &format!("\n{}", " ".repeat(indent)),
-            );
+            self.layout.whitespace(left, right, &line_break(indent));
         }
     }
 
@@ -121,11 +120,7 @@ impl Wrapper<'_> {
 
         if previous.byte_range() != open.byte_range() {
             if align && previous.end().line != close.start().line {
-                self.layout.whitespace(
-                    previous,
-                    close,
-                    &format!("\n{}", " ".repeat(base)),
-                );
+                self.layout.whitespace(previous, close, &line_break(base));
             } else {
                 self.split(previous, close, base);
             }
@@ -157,11 +152,10 @@ impl Wrapper<'_> {
         }
     }
 
-    fn arguments(
-        &mut self,
-        parens: syn::token::Paren,
-        args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
-    ) {
+    fn arguments(&mut self, call: &CallArguments<'_>) {
+        let parens = call.parens;
+        let args = call.values;
+
         if args.is_empty()
             || !self.lines[parens.span.open().start().line - 1
                 ..parens.span.close().end().line]
@@ -173,16 +167,10 @@ impl Wrapper<'_> {
         let mut previous = parens.span.open();
         let base = self.layout.line_indent(previous);
 
-        for pair in args.pairs() {
-            self.split(
-                previous,
-                pair.value().span(),
-                base + self.layout.indent,
-            );
+        for (argument, end) in comma_separated(args) {
+            self.split(previous, argument.span(), base + self.layout.indent);
 
-            previous = pair
-                .punct()
-                .map_or_else(|| pair.value().span(), |comma| comma.span());
+            previous = end;
         }
 
         self.split(previous, parens.span.close(), base);
@@ -190,47 +178,7 @@ impl Wrapper<'_> {
 }
 
 impl<'tree> Visit<'tree> for Wrapper<'_> {
-    fn visit_item_fn(&mut self, function: &'tree syn::ItemFn) {
-        if !skipped(&function.attrs) {
-            visit::visit_item_fn(self, function);
-        }
-    }
-
-    fn visit_impl_item_fn(&mut self, function: &'tree syn::ImplItemFn) {
-        if !skipped(&function.attrs) {
-            visit::visit_impl_item_fn(self, function);
-        }
-    }
-
-    fn visit_item_mod(&mut self, module: &'tree syn::ItemMod) {
-        if !skipped(&module.attrs) {
-            visit::visit_item_mod(self, module);
-        }
-    }
-
-    fn visit_item_impl(&mut self, implementation: &'tree syn::ItemImpl) {
-        if !skipped(&implementation.attrs) {
-            visit::visit_item_impl(self, implementation);
-        }
-    }
-
-    fn visit_item_trait(&mut self, item: &'tree syn::ItemTrait) {
-        if !skipped(&item.attrs) {
-            visit::visit_item_trait(self, item);
-        }
-    }
-
-    fn visit_stmt_macro(&mut self, statement: &'tree syn::StmtMacro) {
-        if !skipped(&statement.attrs) {
-            visit::visit_stmt_macro(self, statement);
-        }
-    }
-
-    fn visit_local(&mut self, local: &'tree syn::Local) {
-        if !skipped(&local.attrs) {
-            visit::visit_local(self, local);
-        }
-    }
+    skip::respect_skips!();
 
     fn visit_macro(&mut self, invocation: &'tree syn::Macro) {
         if !invocation.path.is_ident("macro_rules") {
@@ -247,23 +195,15 @@ impl<'tree> Visit<'tree> for Wrapper<'_> {
     fn visit_expr(&mut self, expression: &'tree Expr) {
         let before = self.layout.edits.len();
 
-        match expression {
-            Expr::Call(call) => self.arguments(call.paren_token, &call.args),
-
-            Expr::MethodCall(call) => {
-                self.arguments(call.paren_token, &call.args)
-            }
-
-            Expr::Binary(binary) => {
-                let base = self.layout.line_indent(binary.left.span());
-                self.split(
-                    binary.left.span(),
-                    binary.op.span(),
-                    base + self.layout.indent,
-                );
-            }
-
-            _ => {}
+        if let Some(call) = CallArguments::from_expr(expression) {
+            self.arguments(&call);
+        } else if let Expr::Binary(binary) = expression {
+            let base = self.layout.line_indent(binary.left.span());
+            self.split(
+                binary.left.span(),
+                binary.op.span(),
+                base + self.layout.indent,
+            );
         }
 
         if self.layout.edits.len() == before {

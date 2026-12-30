@@ -1,16 +1,25 @@
+mod arguments;
+mod chains;
 mod control;
 mod fields;
 mod imports;
 mod patterns;
+mod skip;
+mod statements;
 mod tuples;
 mod width;
 use anyhow::{Context, Result};
-use fields::{Fields, MacroArgument};
+use arguments::CallArguments;
 use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
-use std::collections::{BTreeMap, HashSet};
+use skip::skipped;
+
+use std::{
+    collections::{BTreeMap, HashSet},
+    ops::Range,
+};
 
 use syn::{
-    Attribute, Expr, ImplItem, Item, Stmt, TraitItem,
+    Expr, ImplItem, Item, TraitItem,
     parse::Parser,
     spanned::Spanned,
     visit::{self, Visit},
@@ -20,7 +29,7 @@ pub use width::wrap;
 
 #[cfg(test)]
 fn apply(source: &str, indent: usize) -> Result<String> {
-    apply_with_width(source, indent, 80)
+    apply_with_width(source, indent, crate::config::DEFAULT_WIDTH)
 }
 
 #[cfg(test)]
@@ -105,80 +114,22 @@ struct Layout<'source> {
     needs_reformat: bool,
 }
 
-fn skipped(attributes: &[Attribute]) -> bool {
-    attributes
-        .iter()
-        .any(|attribute| {
-            let path = attribute.path();
+// The gap before the next entry starts after the comma, if present.
+fn comma_separated<Entry: Spanned>(
+    entries: &syn::punctuated::Punctuated<Entry, syn::Token![,]>,
+) -> impl Iterator<Item = (&Entry, Span)> {
+    entries
+        .pairs()
+        .map(|pair| {
+            let (entry, comma) = pair.into_tuple();
+            let end = comma.map_or_else(|| entry.span(), |comma| comma.span());
 
-            path.segments.len() == 2
-                && path.segments[0].ident == "rustfmt"
-                && path.segments[1].ident == "skip"
+            (entry, end)
         })
 }
 
-fn expression(statement: &Stmt) -> Option<&Expr> {
-    match statement {
-        Stmt::Expr(Expr::Assign(assign), _) => Some(&assign.right),
-
-        Stmt::Expr(value, _) => Some(value),
-
-        Stmt::Local(local) => {
-            local.init.as_ref().map(|init| init.expr.as_ref())
-        }
-
-        _ => None,
-    }
-}
-
-fn methods(mut value: &Expr) -> Vec<&syn::ExprMethodCall> {
-    let mut calls = Vec::new();
-
-    loop {
-        match value {
-            Expr::MethodCall(call) => {
-                calls.push(call);
-                value = &call.receiver;
-            }
-
-            Expr::Try(attempt) => value = &attempt.expr,
-
-            Expr::Await(wait) => value = &wait.base,
-
-            _ => return calls,
-        }
-    }
-}
-
-fn fallible_chain(value: &Expr) -> Option<Vec<&syn::ExprMethodCall>> {
-    let Expr::Try(attempt) = value else {
-        return None;
-    };
-
-    let calls = methods(&attempt.expr);
-
-    (calls.len() >= 2).then_some(calls)
-}
-
-fn has_multiline_closure(call: &syn::ExprMethodCall) -> bool {
-    call.args
-        .iter()
-        .any(|argument| {
-            matches!(argument, Expr::Closure(_))
-                && argument.span().start().line != argument.span().end().line
-        })
-}
-
-fn split_chain(calls: &[&syn::ExprMethodCall]) -> bool {
-    calls.len() >= 3
-        || (calls.len() == 2
-            && calls
-                .iter()
-                .any(|call| {
-                    let parens = call.paren_token.span;
-
-                    parens.open().start().line != parens.close().end().line
-                }))
+fn line_break(indent: usize) -> String {
+    format!("\n{}", " ".repeat(indent))
 }
 
 fn json_container(invocation: &syn::Macro) -> Option<Group> {
@@ -232,177 +183,16 @@ fn expandable_json(group: &Group) -> bool {
         )
 }
 
-fn awaited_create(
-    value: &Expr,
-) -> Option<(
-    &syn::ExprAwait,
-    &syn::Macro,
-    syn::ExprStruct,
-    syn::token::DotDot,
-)> {
-    let value = match value {
-        Expr::Try(attempt) => &*attempt.expr,
-
-        other => other,
-    };
-
-    let Expr::Await(wait) = value else {
-        return None;
-    };
-
-    let Expr::Macro(invocation) = &*wait.base else {
-        return None;
-    };
-
-    let name = invocation.mac.path.segments.last()?;
-
-    if name.ident != "create" {
-        return None;
-    }
-
-    let record = invocation.mac
-        .parse_body::<syn::ExprStruct>()
-        .ok()?;
-
-    let defaults = record.dot2_token?;
-
-    if record.rest.is_some() || record.fields.is_empty() {
-        return None;
-    }
-
-    Some((wait, &invocation.mac, record, defaults))
-}
-
-fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
-    if let Stmt::Item(Item::Use(import)) = statement {
-        return layout.is_multiline(import.tree.span());
-    }
-
-    let Some(value) = expression(statement) else {
-        return matches!(statement, Stmt::Item(Item::Struct(_)));
-    };
-
-    if let Stmt::Local(binding) = statement {
-        let has_else = binding
-            .init
-            .as_ref()
-            .is_some_and(|init| init.diverge.is_some());
-
-        if has_else {
-            return true;
-        }
-
-        if after
-            && (binding.let_token.span.start().line
-                < binding.semi_token.span.end().line
-                || patterns::expands(&binding.pat)
-                || awaited_create(value).is_some())
-        {
-            return true;
-        }
-    }
-
-    let reassignment = matches!(statement, Stmt::Expr(Expr::Assign(_), _));
-    let binding = matches!(statement, Stmt::Local(_));
-
-    if reassignment
-        && statement.span().start().line != statement.span().end().line
-    {
-        return true;
-    }
-
-    if (reassignment || (after && binding)) && fallible_chain(value).is_some() {
-        return true;
-    }
-
-    let standalone_try = matches!(statement, Stmt::Expr(Expr::Try(_), Some(_)));
-    let mut inner = value;
-
-    loop {
-        inner = match inner {
-            Expr::Try(attempt) if (after || standalone_try)
-                && matches!(*attempt.expr, Expr::Await(_))
-            => {
-                return true;
-            }
-
-            Expr::Try(attempt) => &attempt.expr,
-
-            Expr::Await(wait) => &wait.base,
-
-            _ => break,
-        };
-    }
-
-    if after
-        && matches!(statement, Stmt::Expr(_, Some(_)))
-        && !reassignment
-        && matches!(inner, Expr::Call(_) | Expr::MethodCall(_))
-        && layout.is_multiline(value.span())
-    {
-        return true;
-    }
-
-    match inner {
-        Expr::If(_)
-        | Expr::ForLoop(_)
-        | Expr::Loop(_)
-        | Expr::While(_)
-        | Expr::Match(_)
-        | Expr::Block(_)
-        | Expr::Closure(_) => true,
-
-        Expr::Macro(invocation) => {
-            reassignment && json_container(&invocation.mac).is_some()
-        }
-
-        Expr::Return(_) | Expr::Continue(_) => !after,
-
-        Expr::Array(_) => {
-            (after || reassignment) && layout.is_multiline(inner.span())
-        }
-
-        Expr::Struct(literal) => {
-            after && literal.span().start().line != literal.span().end().line
-        }
-
-        Expr::Call(call) => {
-            call.args.iter().any(|arg| matches!(arg, Expr::Closure(_)))
-        }
-
-        Expr::MethodCall(_) => {
-            let calls = methods(value);
-
-            if split_chain(&calls) {
-                return true;
-            }
-
-            if after || binding || reassignment {
-                return false;
-            }
-
-            match calls.as_slice() {
-                [call] => has_multiline_closure(call),
-
-                _ => calls
-                    .iter()
-                    .any(|call| {
-                        call.dot_token.span.start().line
-                            > call.receiver.span().end().line
-                    }),
-            }
-        }
-
-        _ => false,
-    }
-}
-
 impl Layout<'_> {
     fn is_multiline(&self, span: Span) -> bool {
-        span.start().line != span.end().line
+        self.spans_lines(span, span)
+    }
+
+    fn spans_lines(&self, first: Span, last: Span) -> bool {
+        first.start().line != last.end().line
             || self
                 .edits
-                .range(span.byte_range())
+                .range(first.byte_range().start..last.byte_range().end)
                 .any(|(_, (_, text))| text.contains('\n'))
     }
 
@@ -425,6 +215,28 @@ impl Layout<'_> {
             && !self.edits.contains_key(&left.byte_range().end)
         {
             self.whitespace(left, right, " ");
+        }
+    }
+
+    fn space_around(&mut self, left: Span, operator: Span, right: Span) {
+        self.inline_space(left, operator);
+        self.inline_space(operator, right);
+    }
+
+    fn named_field(&mut self, name: Span, colon: Span, value: Span) {
+        self.whitespace(name, colon, "");
+        self.inline_space(colon, value);
+    }
+
+    fn separate_functions<Declaration: Spanned>(
+        &mut self,
+        items: &[Declaration],
+        is_function: impl Fn(&Declaration) -> bool,
+    ) {
+        for pair in items.windows(2) {
+            if is_function(&pair[0]) && is_function(&pair[1]) {
+                self.gap(pair[0].span(), pair[1].span(), true);
+            }
         }
     }
 
@@ -467,10 +279,7 @@ impl Layout<'_> {
     fn indented_breaks(&self, anchor: Span) -> (String, String) {
         let base = self.line_indent(anchor);
 
-        (
-            format!("\n{}", " ".repeat(base + self.indent)),
-            format!("\n{}", " ".repeat(base)),
-        )
+        (line_break(base + self.indent), line_break(base))
     }
 
     fn format_binding(&mut self, binding: &syn::Local) {
@@ -478,8 +287,11 @@ impl Layout<'_> {
             return
         };
 
-        self.inline_space(binding.pat.span(), init.eq_token.span);
-        self.inline_space(init.eq_token.span, init.expr.span());
+        self.space_around(
+            binding.pat.span(),
+            init.eq_token.span,
+            init.expr.span(),
+        );
 
         self.wrap_fallible_chain(&init.expr);
 
@@ -494,63 +306,21 @@ impl Layout<'_> {
 
             if let (Some(first), Some(last)) =
                 (block.stmts.first(), block.stmts.last())
+                && first.span().start().line > keyword.span.end().line
+                && self.line_indent(first.span())
+                    == self.line_indent(keyword.span)
             {
-                let (body_break, closing_break) =
-                    self.indented_breaks(keyword.span);
-
-                if first.span().start().line > keyword.span.end().line
-                    && self.line_indent(first.span())
-                        == self.line_indent(keyword.span)
-                {
-                    let start = first.span().byte_range().start;
-                    let end = last.span().byte_range().end;
-
-                    if let Ok(tokens) =
-                        self.source[start..end].parse::<TokenStream>()
-                    {
-                        self.indent_tokens(tokens, start);
-                    }
-                }
-
-                self.whitespace(braces.open(), first.span(), &body_break);
-                self.whitespace(last.span(), braces.close(), &closing_break);
+                self.indent_range(
+                    first.span().byte_range().start
+                        ..last.span().byte_range().end,
+                );
             }
+
+            let (body, closing) = self.indented_breaks(keyword.span);
+            self.branch_body(block, &body, &closing);
         }
 
-        let Some((wait, invocation, record, defaults)) =
-            awaited_create(&init.expr)
-        else {
-            return;
-        };
-
-        let (field_break, closing_break) =
-            self.indented_breaks(binding.let_token.span);
-
-        let braces = record.brace_token.span;
-        let delimiter = invocation.delimiter.span();
-        self.whitespace(delimiter.open(), record.path.span(), "");
-        self.whitespace(record.path.span(), braces.open(), " ");
-        let mut previous = braces.open();
-
-        for pair in record.fields.pairs() {
-            let field = pair.value();
-            self.whitespace(previous, field.span(), &field_break);
-
-            if let Some(colon) = field.colon_token {
-                self.whitespace(field.member.span(), colon.span, "");
-                self.whitespace(colon.span, field.expr.span(), " ");
-            }
-
-            if let Some(comma) = pair.punct() {
-                self.whitespace(field.span(), comma.span(), "");
-                previous = comma.span();
-            }
-        }
-
-        self.whitespace(previous, defaults.span(), &field_break);
-        self.whitespace(defaults.span(), braces.close(), &closing_break);
-        self.whitespace(braces.close(), delimiter.close(), "");
-        self.whitespace(delimiter.close(), wait.dot_token.span, "");
+        self.expand_created_record(binding.let_token.span, &init.expr);
     }
 
     // Change only whitespace between syntax nodes. Never cross comments.
@@ -592,8 +362,15 @@ impl Layout<'_> {
     }
 
     fn json_entries(&mut self, object: &Group, base: usize) {
+        if !self
+            .wrapped_objects
+            .insert(object.span_open().byte_range().start)
+        {
+            return;
+        }
+
         let field_indent = base + self.indent;
-        let field_break = format!("\n{}", " ".repeat(field_indent));
+        let field_break = line_break(field_indent);
 
         let tokens: Vec<_> = object
             .stream()
@@ -657,11 +434,7 @@ impl Layout<'_> {
             );
         }
 
-        self.whitespace(
-            previous,
-            object.span_close(),
-            &format!("\n{}", " ".repeat(base)),
-        );
+        self.whitespace(previous, object.span_close(), &line_break(base));
     }
 
     fn json_chain(&mut self, tokens: &[TokenTree], base: usize) {
@@ -688,7 +461,7 @@ impl Layout<'_> {
         };
 
         let method_indent = base + self.indent;
-        let method_break = format!("\n{}", " ".repeat(method_indent));
+        let method_break = line_break(method_indent);
         let closure_indent = method_indent + self.indent;
         let mut methods = Vec::new();
         let mut current = &value;
@@ -706,7 +479,7 @@ impl Layout<'_> {
                 self.whitespace(
                     call.paren_token.span.open(),
                     closure.span(),
-                    &format!("\n{}", " ".repeat(closure_indent)),
+                    &line_break(closure_indent),
                 );
 
                 self.whitespace(closure.or2_token.span, body.span(), " ");
@@ -770,16 +543,11 @@ impl Layout<'_> {
                     if let Some(TokenTree::Group(group)) = tokens.peek()
                         && group.delimiter() == Delimiter::Brace
                     {
-                        self.inline_space(bang.span(), group.span_open());
-
-                        if let Some(fields) =
-                            Fields::parse(group.delim_span(), group.stream())
-                        {
-                            self.macro_fields(
-                                fields,
-                                self.line_indent(bang.span()),
-                            );
-                        }
+                        self.braced_macro(
+                            bang.span(),
+                            group.delim_span(),
+                            group.stream(),
+                        );
                     }
                 }
 
@@ -801,102 +569,11 @@ impl Layout<'_> {
         }
     }
 
-    fn arguments(
-        &mut self,
-        parens: syn::token::Paren,
-        args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
-    ) {
-        if args.len() == 1
-            && let Some(Expr::Tuple(tuple)) = args.first()
-        {
-            self.tuple_argument(parens, tuple);
-        }
-
-        if args.len() == 1
-            && let Some(Expr::Macro(argument)) = args.first()
-            && let Some(container) =
-                MacroArgument::expanded(&argument.mac, self.width)
-        {
-            let indent = self.wrap_single_argument(parens, args);
-
-            match container {
-                MacroArgument::Json(object) => {
-                    self.wrapped_objects
-                        .insert(object.span_open().byte_range().start);
-
-                    self.json_entries(&object, indent);
-                }
-
-                MacroArgument::Record(fields) => {
-                    self.macro_fields(fields, indent)
-                }
-            }
-        }
-
-        for (pair, next) in args.pairs().zip(args.iter().skip(1)) {
-            if let Some(comma) = pair.punct() {
-                self.inline_space(comma.span(), next.span());
-                self.gap(comma.span(), next.span(), false);
-            }
-        }
-    }
-
-    fn wrap_single_argument(
-        &mut self,
-        parens: syn::token::Paren,
-        args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
-    ) -> usize {
-        let open = parens.span.open();
-        let base = self.expression_indent(open);
-        let indent = base + self.indent;
-        self.whitespace(
-            open,
-            args.span(),
-            &format!("\n{}", " ".repeat(indent)),
-        );
-
-        self.whitespace(
-            args.span(),
-            parens.span.close(),
-            &format!("\n{}", " ".repeat(base)),
-        );
-
-        // rustfmt may add a trailing comma only on the first pass.
-        if let Some(comma) =
-            args
-                .pairs()
-                .next()
-                .and_then(|pair| pair.punct().copied())
-        {
-            let range = comma.span().byte_range();
-            self.edits.insert(range.start, (range.end, String::new()));
-        }
-
-        indent
-    }
-
-    fn chain_argument(&mut self, value: &Expr) {
-        let (parens, args) = match value {
-            Expr::Call(call) => (call.paren_token, &call.args),
-
-            Expr::MethodCall(call) => (call.paren_token, &call.args),
-
-            _ => return,
-        };
-
-        if args.len() == 1
-            && let Some(argument) = args.first()
-            && self.is_multiline(argument.span())
-            && methods(argument).len() >= 2
-        {
-            self.indent_inline_expression(parens.span.open(), argument.span());
-            self.wrap_single_argument(parens, args);
-        }
-    }
-
     // Shift only line-leading tokens, never the contents of multiline strings.
-    fn indent_tokens(&mut self, tokens: TokenStream, offset: usize) {
-        self.shift_tokens(tokens, offset, self.indent as isize);
+    fn indent_range(&mut self, range: Range<usize>) {
+        if let Ok(tokens) = self.source[range.clone()].parse() {
+            self.shift_tokens(tokens, range.start, self.indent as isize);
+        }
     }
 
     fn indent_inline_expression(
@@ -923,10 +600,8 @@ impl Layout<'_> {
             }
         }
 
-        if element.start().line != element.end().line
-            && let Ok(tokens) = self.source[range.clone()].parse()
-        {
-            self.indent_tokens(tokens, range.start);
+        if element.start().line != element.end().line {
+            self.indent_range(range);
         }
 
         true
@@ -971,65 +646,6 @@ impl Layout<'_> {
             }
         }
     }
-
-    fn wrap_field_chain(&mut self, field: &syn::FieldValue) {
-        let calls = methods(&field.expr);
-
-        if calls.len() >= 2 && !skipped(&field.attrs) {
-            self.wrap_methods(&field.expr, calls);
-        }
-    }
-
-    fn wrap_fallible_chain(&mut self, value: &Expr) {
-        if let Some(calls) = fallible_chain(value) {
-            self.wrap_methods(value, calls);
-        }
-    }
-
-    fn chain(&mut self, value: &Expr) {
-        let Expr::MethodCall(call) = value else {
-            return;
-        };
-
-        if !self.chains.insert(call.dot_token.span.byte_range().start) {
-            return;
-        }
-
-        let calls = methods(value);
-
-        if split_chain(&calls) {
-            self.wrap_methods(value, calls);
-        }
-    }
-
-    fn wrap_methods(&mut self, value: &Expr, calls: Vec<&syn::ExprMethodCall>) {
-        let base = self.expression_indent(value.span());
-        let indent = " ".repeat(base + self.indent);
-
-        for method in calls {
-            let end = method.dot_token.span.byte_range().start;
-            self.chains.insert(end);
-            let prefix = &self.source[..end];
-            let start = prefix.trim_end().len();
-
-            if prefix[start..].contains('\n') {
-                continue;
-            }
-
-            self.edits.insert(start, (end, format!("\n{indent}")));
-
-            let parens = method.paren_token.span;
-            let arguments = parens.open().byte_range().start
-                ..parens.close().byte_range().end;
-
-            if parens.open().start().line != parens.close().end().line
-                && let Ok(tokens) =
-                    self.source[arguments.clone()].parse::<TokenStream>()
-            {
-                self.indent_tokens(tokens, arguments.start);
-            }
-        }
-    }
 }
 
 impl<'tree> Visit<'tree> for Layout<'_> {
@@ -1039,54 +655,24 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         if let syn::MacroDelimiter::Brace(braces) = &invocation.delimiter {
-            self.inline_space(invocation.bang_token.span, braces.span.open());
-
-            if !self
-                .wrapped_objects
-                .contains(&braces.span.open().byte_range().start)
-                && let Some(fields) = Fields::from_macro(invocation)
-            {
-                self.macro_fields(fields, self.line_indent(invocation.span()));
-            }
+            self.braced_macro(
+                invocation.bang_token.span,
+                braces.span,
+                invocation.tokens.clone(),
+            );
         }
 
-        if let Some(object) = json_container(invocation)
-            && !self
-                .wrapped_objects
-                .contains(&object.span_open().byte_range().start)
-        {
+        if let Some(object) = json_container(invocation) {
             self.json_entries(&object, self.line_indent(invocation.span()));
         }
 
-        if matches!(invocation.delimiter, syn::MacroDelimiter::Paren(_))
-            && invocation.tokens
-                .clone()
-                .into_iter()
-                .last()
-                .is_some_and(
-                    |token| {
-                        matches!(
-                            token,
-                            TokenTree::Group(
-                                group
-                            ) if group.delimiter() == Delimiter::Brace
-                        )
-                    },
-                )
-            && let Ok(record) = invocation.parse_body::<syn::ExprStruct>()
+        if let syn::MacroDelimiter::Paren(parens) = &invocation.delimiter
+            && !self
+                .wrapped_objects
+                .contains(&parens.span.open().byte_range().start)
+            && let Some(record) = fields::macro_record(invocation)
         {
-            self.inline_space(
-                record.path.span(),
-                record.brace_token.span.open(),
-            );
-
-            for field in &record.fields {
-                if let Some(colon) = field.colon_token {
-                    self.whitespace(field.member.span(), colon.span, "");
-                    self.inline_space(colon.span, field.expr.span());
-                    self.wrap_field_chain(field);
-                }
-            }
+            self.record_fields(&record);
         }
 
         self.macro_spacing(invocation.tokens.clone());
@@ -1133,11 +719,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
     }
 
+    skip::respect_skips!();
+
     fn visit_local(&mut self, binding: &'tree syn::Local) {
-        if !skipped(&binding.attrs) {
-            self.format_binding(binding);
-            visit::visit_local(self, binding);
-        }
+        self.format_binding(binding);
+        visit::visit_local(self, binding);
     }
 
     fn visit_file(&mut self, file: &'tree syn::File) {
@@ -1145,13 +731,9 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             return;
         }
 
-        for pair in file.items.windows(2) {
-            if matches!(&pair[0], Item::Fn(_))
-                && matches!(&pair[1], Item::Fn(_))
-            {
-                self.gap(pair[0].span(), pair[1].span(), true);
-            }
-        }
+        self.separate_functions(&file.items, |item| {
+            matches!(item, Item::Fn(_))
+        });
 
         visit::visit_file(self, file);
         self.separate_imports(&file.items);
@@ -1162,10 +744,6 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     }
 
     fn visit_item_struct(&mut self, item: &'tree syn::ItemStruct) {
-        if skipped(&item.attrs) {
-            return;
-        }
-
         for field in &item.fields {
             if let Some(colon) = field.colon_token
                 && !skipped(&field.attrs)
@@ -1177,58 +755,28 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         visit::visit_item_struct(self, item);
     }
 
-    fn visit_item_fn(&mut self, function: &'tree syn::ItemFn) {
-        if !skipped(&function.attrs) {
-            visit::visit_item_fn(self, function);
-        }
-    }
-
     fn visit_item_mod(&mut self, module: &'tree syn::ItemMod) {
-        if !skipped(&module.attrs) {
-            visit::visit_item_mod(self, module);
+        visit::visit_item_mod(self, module);
 
-            if let Some((_, items)) = &module.content {
-                self.separate_imports(items);
-            }
+        if let Some((_, items)) = &module.content {
+            self.separate_imports(items);
         }
     }
 
     fn visit_item_impl(&mut self, implementation: &'tree syn::ItemImpl) {
-        if skipped(&implementation.attrs) {
-            return;
-        }
-
-        for pair in implementation.items.windows(2) {
-            if matches!(&pair[0], ImplItem::Fn(_))
-                && matches!(&pair[1], ImplItem::Fn(_))
-            {
-                self.gap(pair[0].span(), pair[1].span(), true);
-            }
-        }
+        self.separate_functions(&implementation.items, |item| {
+            matches!(item, ImplItem::Fn(_))
+        });
 
         visit::visit_item_impl(self, implementation);
     }
 
-    fn visit_impl_item_fn(&mut self, method: &'tree syn::ImplItemFn) {
-        if !skipped(&method.attrs) {
-            visit::visit_impl_item_fn(self, method);
-        }
-    }
+    fn visit_item_trait(&mut self, declaration: &'tree syn::ItemTrait) {
+        self.separate_functions(&declaration.items, |item| {
+            matches!(item, TraitItem::Fn(_))
+        });
 
-    fn visit_item_trait(&mut self, item: &'tree syn::ItemTrait) {
-        if skipped(&item.attrs) {
-            return;
-        }
-
-        for pair in item.items.windows(2) {
-            if matches!(&pair[0], TraitItem::Fn(_))
-                && matches!(&pair[1], TraitItem::Fn(_))
-            {
-                self.gap(pair[0].span(), pair[1].span(), true);
-            }
-        }
-
-        visit::visit_item_trait(self, item);
+        visit::visit_item_trait(self, declaration);
     }
 
     fn visit_block(&mut self, block: &'tree syn::Block) {
@@ -1242,34 +790,14 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         // Nested arguments can turn a short call into a multiline statement.
         visit::visit_block(self, block);
 
-        for (index, pair) in block.stmts.windows(2).enumerate() {
-            let ends_with_value = index + 2 == block.stmts.len()
-                && matches!(pair[1], Stmt::Expr(_, None));
-
-            let previous_is_import =
-                matches!(pair[0], Stmt::Item(Item::Use(_)));
-
-            let next_is_import = matches!(pair[1], Stmt::Item(Item::Use(_)));
-
-            if ends_with_value
-                || previous_is_import != next_is_import
-                || separate(self, &pair[0], true)
-                || separate(self, &pair[1], false)
-            {
-                self.gap(pair[0].span(), pair[1].span(), true);
-            }
-        }
+        self.separate_statements(&block.stmts);
     }
 
-    fn visit_pat(&mut self, pattern: &'tree syn::Pat) {
-        if let syn::Pat::Struct(record) = pattern
-            && patterns::expands(pattern)
-            && !skipped(&record.attrs)
-        {
+    fn visit_pat_struct(&mut self, record: &'tree syn::PatStruct) {
+        if !skipped(&record.attrs) {
             self.struct_pattern(record);
+            visit::visit_pat_struct(self, record);
         }
-
-        visit::visit_pat(self, pattern);
     }
 
     fn visit_pat_or(&mut self, pattern: &'tree syn::PatOr) {
@@ -1277,8 +805,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             pattern.cases.pairs().zip(pattern.cases.iter().skip(1))
         {
             if let Some(pipe) = pair.punct() {
-                self.inline_space(pair.value().span(), pipe.span());
-                self.inline_space(pipe.span(), next.span());
+                self.space_around(
+                    pair.value().span(),
+                    pipe.span(),
+                    next.span(),
+                );
             }
         }
 
@@ -1293,27 +824,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     fn visit_expr_await(&mut self, wait: &'tree syn::ExprAwait) {
         visit::visit_expr_await(self, wait);
 
-        let Expr::MethodCall(method) = &*wait.base else {
-            return;
-        };
-
-        let receiver = method.receiver.span();
-        let dot = method.dot_token.span;
-        let gap = receiver.byte_range().end..=dot.byte_range().start;
-
-        if receiver.end().line != dot.start().line
-            || self
-                .edits
-                .range(gap)
-                .any(|(_, (_, text))| text.contains('\n'))
-        {
-            let indent = self.expression_indent(method.method.span());
-            self.whitespace(
-                wait.base.span(),
-                wait.dot_token.span,
-                &format!("\n{}", " ".repeat(indent)),
-            );
-        }
+        self.align_await(wait);
     }
 
     fn visit_expr_array(&mut self, array: &'tree syn::ExprArray) {
@@ -1335,15 +846,15 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         let (body, closing) = self.indented_breaks(brackets.open());
         let mut previous = brackets.open();
 
-        for pair in array.elems.pairs() {
-            let element = pair.value().span();
+        for (value, end) in comma_separated(&array.elems) {
+            let element = value.span();
 
             if self.indent_inline_expression(previous, element) {
                 self.needs_reformat |= array.elems.len() > 1;
             }
 
             self.whitespace(previous, element, &body);
-            previous = pair.punct().map_or(element, |comma| comma.span());
+            previous = end;
         }
 
         self.whitespace(previous, brackets.close(), &closing);
@@ -1360,10 +871,19 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     }
 
     fn visit_expr(&mut self, value: &'tree Expr) {
+        let arguments = CallArguments::from_expr(value);
+
+        if let Some(call) = &arguments {
+            self.arguments(call);
+        }
+
         match value {
             Expr::Let(binding) => {
-                self.inline_space(binding.pat.span(), binding.eq_token.span);
-                self.inline_space(binding.eq_token.span, binding.expr.span());
+                self.space_around(
+                    binding.pat.span(),
+                    binding.eq_token.span,
+                    binding.expr.span(),
+                );
             }
 
             Expr::Assign(assignment) if !skipped(&assignment.attrs) => {
@@ -1373,8 +893,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             Expr::If(branch) => self.conditional(branch),
 
             Expr::Binary(binary) => {
-                self.inline_space(binary.left.span(), binary.op.span());
-                self.inline_space(binary.op.span(), binary.right.span());
+                self.space_around(
+                    binary.left.span(),
+                    binary.op.span(),
+                    binary.right.span(),
+                );
             }
 
             Expr::Closure(closure) if matches!(*closure.body, Expr::Block(_))
@@ -1382,18 +905,16 @@ impl<'tree> Visit<'tree> for Layout<'_> {
                 self.inline_space(closure.or2_token.span, closure.body.span());
             }
 
-            Expr::Call(call) => self.arguments(call.paren_token, &call.args),
-
-            Expr::MethodCall(call) => {
-                self.arguments(call.paren_token, &call.args);
-                self.chain(value);
-            }
+            Expr::MethodCall(call) => self.chain(value, call),
 
             _ => {}
         }
 
         visit::visit_expr(self, value);
-        self.chain_argument(value);
+
+        if let Some(call) = &arguments {
+            self.chain_argument(call);
+        }
     }
 }
 

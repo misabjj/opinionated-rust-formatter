@@ -45,6 +45,159 @@ fn formatted(input: &str) -> String {
 }
 
 #[test]
+fn applies_chain_spacing_once_at_each_statement_boundary() {
+    let source = r#"async fn process() {
+    let source = read();
+    let value = source.get().decode()?;
+    // Keep this with the assignment.
+    store.value = source.get().decode()?;
+    let other = source.get().decode();
+    save(other);
+    let status = send(other).await?;
+    report(status);
+    Ok(value)
+}
+"#;
+
+    let expected = r#"async fn process() {
+    let source = read();
+    let value = source
+        .get()
+        .decode()?;
+
+    // Keep this with the assignment.
+    store.value = source
+        .get()
+        .decode()?;
+
+    let other = source.get().decode();
+    save(other);
+    let status = send(other).await?;
+
+    report(status);
+
+    Ok(value)
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn formats_single_arguments_identically_in_functions_and_methods() {
+    for callee in ["consume", "cache.consume"] {
+        let source = format!(
+            "fn collect() {{ {callee}(rows.iter().cloned().collect()); {callee}(rows.iter().count()); }}"
+        );
+
+        let expected = format!(
+            r#"fn collect() {{
+    {callee}(
+        rows
+            .iter()
+            .cloned()
+            .collect()
+    );
+
+    {callee}(rows.iter().count());
+}}
+"#
+        );
+
+        assert_eq!(formatted(&source), expected);
+    }
+}
+
+#[test]
+fn separates_adjacent_functions_and_keeps_documentation_attached() {
+    let expected = r#"trait Example {
+    fn first();
+
+    /// Keep this doc.
+    fn second();
+}
+impl Example for Action {
+    fn first() {}
+
+    fn second() {}
+}
+fn first() {}
+
+fn second() {}
+"#;
+
+    assert_eq!(formatted(&expected.replace("\n\n", "\n")), expected);
+}
+
+#[test]
+fn formats_top_level_and_nested_record_macros_consistently() {
+    let source = r#"fn macros() {
+    fields!{name:record.id,description=>describe(first,second)};
+    wrap!(fields!{name:record.id,description=>describe(first,second)});
+}
+"#;
+
+    let expected = r#"fn macros() {
+    fields! {name: record.id, description => describe(first, second)};
+    wrap!(fields! {name: record.id, description => describe(first, second)});
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn separates_bindings_and_assignments_that_expand_during_formatting() {
+    let source = r#"fn create() {
+    let title = "hello";
+    let view = json!({"title":title});
+    render(view);
+    image = consume(data.clone().iter().collect());
+    done();
+}
+"#;
+
+    let expected = r#"fn create() {
+    let title = "hello";
+    let view = json!({
+        "title": title
+    });
+
+    render(view);
+
+    image = consume(
+        data
+            .clone()
+            .iter()
+            .collect()
+    );
+
+    done();
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn respects_skip_in_both_spacing_and_width_passes() {
+    let source = r#"fn log() {
+    #[rustfmt::skip]
+    fields!{label:"hello",other:arg(2,3)};
+}
+trait Runner {
+    #[rustfmt::skip]
+    fn run(){consume(rows.iter().cloned().collect());}
+}
+"#;
+
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join("orfmt.json"), r#"{"maxWidth":32}"#).unwrap();
+    assert_eq!(run(root, &[], source), source);
+}
+
+#[test]
 fn formats_awaited_create_inside_transaction() {
     let input = r#"async fn store() {
     let result = db::transaction(async |transaction| {

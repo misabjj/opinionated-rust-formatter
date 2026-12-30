@@ -1,22 +1,28 @@
 use anyhow::{Context, Result, ensure};
 use ignore::gitignore::GitignoreBuilder;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
 
 pub const CONFIG: &str = "orfmt.json";
-pub const STARTER: &str = r#"{
-  "maxWidth": 80,
-  "indentSize": 4,
-  "ignore": []
-}
-"#;
+pub const DEFAULT_WIDTH: usize = 80;
+const DEFAULT_INDENT: usize = 4;
 
-#[derive(Default, Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Settings {
     max_width: Option<usize>,
     indent_size: Option<usize>,
     ignore: Option<Vec<String>>,
+}
+
+pub fn starter() -> Result<String> {
+    let settings = Settings {
+        max_width:   Some(DEFAULT_WIDTH),
+        indent_size: Some(DEFAULT_INDENT),
+        ignore:      Some(Vec::new()),
+    };
+
+    Ok(serde_json::to_string_pretty(&settings)? + "\n")
 }
 
 #[derive(Debug)]
@@ -42,8 +48,8 @@ pub fn resolve(path: &Path) -> Result<Option<Options>> {
     }
 
     let mut options = Options {
-        width:   80,
-        indent:  4,
+        width:   DEFAULT_WIDTH,
+        indent:  DEFAULT_INDENT,
         edition: "2024".into(),
     };
 

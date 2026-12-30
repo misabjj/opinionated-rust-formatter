@@ -1,4 +1,4 @@
-use super::{Layout, json_container};
+use super::{Layout, json_container, line_break};
 use proc_macro2::{Span, TokenStream, TokenTree, extra::DelimSpan};
 
 use syn::{
@@ -124,7 +124,126 @@ impl MacroArgument {
     }
 }
 
+pub(super) fn macro_record(invocation: &syn::Macro) -> Option<syn::ExprStruct> {
+    let TokenTree::Group(body) =
+        invocation.tokens
+            .clone()
+            .into_iter()
+            .last()?
+    else {
+        return None;
+    };
+
+    if body.delimiter() != proc_macro2::Delimiter::Brace {
+        return None;
+    }
+
+    invocation.parse_body().ok()
+}
+
 impl Layout<'_> {
+    pub(super) fn record_fields(&mut self, record: &syn::ExprStruct) {
+        self.inline_space(record.path.span(), record.brace_token.span.open());
+
+        for field in &record.fields {
+            if let Some(colon) = field.colon_token {
+                self.named_field(
+                    field.member.span(),
+                    colon.span,
+                    field.expr.span(),
+                );
+
+                self.wrap_field_chain(field);
+            }
+        }
+    }
+
+    pub(super) fn expand_created_record(&mut self, anchor: Span, value: &Expr) {
+        let value = match value {
+            Expr::Try(attempt) => &*attempt.expr,
+
+            other => other,
+        };
+
+        let Expr::Await(wait) = value else {
+            return;
+        };
+
+        let Expr::Macro(invocation) = &*wait.base else {
+            return;
+        };
+
+        let invocation = &invocation.mac;
+
+        if !invocation
+            .path
+            .segments
+            .last()
+            .is_some_and(|name| name.ident == "create")
+        {
+            return;
+        }
+
+        let Some(record) = macro_record(invocation) else {
+            return;
+        };
+
+        let Some(defaults) = record.dot2_token else {
+            return;
+        };
+
+        if record.rest.is_some() || record.fields.is_empty() {
+            return;
+        }
+
+        let (field_break, closing_break) = self.indented_breaks(anchor);
+
+        let braces = record.brace_token.span;
+        let delimiter = invocation.delimiter.span();
+        self.whitespace(delimiter.open(), record.path.span(), "");
+        self.whitespace(record.path.span(), braces.open(), " ");
+        let mut previous = braces.open();
+
+        for pair in record.fields.pairs() {
+            let field = pair.value();
+            self.whitespace(previous, field.span(), &field_break);
+
+            if let Some(colon) = field.colon_token {
+                self.whitespace(colon.span, field.expr.span(), " ");
+            }
+
+            if let Some(comma) = pair.punct() {
+                self.whitespace(field.span(), comma.span(), "");
+                previous = comma.span();
+            }
+        }
+
+        self.whitespace(previous, defaults.span(), &field_break);
+        self.whitespace(defaults.span(), braces.close(), &closing_break);
+        self.whitespace(braces.close(), delimiter.close(), "");
+        self.whitespace(delimiter.close(), wait.dot_token.span, "");
+        self.record_fields(&record);
+        self.wrapped_objects
+            .insert(delimiter.open().byte_range().start);
+    }
+
+    pub(super) fn braced_macro(
+        &mut self,
+        bang: Span,
+        braces: DelimSpan,
+        tokens: TokenStream,
+    ) {
+        self.inline_space(bang, braces.open());
+
+        if !self
+            .wrapped_objects
+            .contains(&braces.open().byte_range().start)
+            && let Some(fields) = Fields::parse(braces, tokens)
+        {
+            self.macro_fields(fields, self.line_indent(bang));
+        }
+    }
+
     pub(super) fn macro_fields(&mut self, fields: Fields, base: usize) {
         let braces = fields.braces;
 
@@ -137,7 +256,7 @@ impl Layout<'_> {
 
         let expanded = fields.multiline(self.width);
         let indent = base + self.indent;
-        let field_break = format!("\n{}", " ".repeat(indent));
+        let field_break = line_break(indent);
         let mut previous = braces.open();
 
         for pair in fields.entries.pairs() {
@@ -152,14 +271,16 @@ impl Layout<'_> {
             previous = field.key;
 
             if let Some((separator, value)) = &field.assignment {
-                let (separator, before) = match separator {
-                    Separator::Arrow(span) => (*span, " "),
+                match separator {
+                    Separator::Arrow(arrow) => {
+                        self.whitespace(field.key, *arrow, " ");
+                        self.inline_space(*arrow, value.span());
+                    }
 
-                    Separator::Colon(span) => (*span, ""),
-                };
-
-                self.whitespace(field.key, separator, before);
-                self.inline_space(separator, value.span());
+                    Separator::Colon(colon) => {
+                        self.named_field(field.key, *colon, value.span())
+                    }
+                }
 
                 if let Expr::Macro(nested) = value
                     && let Some(object) = json_container(&nested.mac)
@@ -170,13 +291,7 @@ impl Layout<'_> {
                     && value.span().start().line != value.span().end().line
                     && self.line_indent(field.key) + self.indent == indent
                 {
-                    let range = value.span().byte_range();
-
-                    if let Ok(tokens) =
-                        self.source[range.clone()].parse::<TokenStream>()
-                    {
-                        self.indent_tokens(tokens, range.start);
-                    }
+                    self.indent_range(value.span().byte_range());
                 }
 
                 previous = value.span();
@@ -188,11 +303,7 @@ impl Layout<'_> {
         }
 
         if expanded {
-            self.whitespace(
-                previous,
-                braces.close(),
-                &format!("\n{}", " ".repeat(base)),
-            );
+            self.whitespace(previous, braces.close(), &line_break(base));
         }
     }
 }

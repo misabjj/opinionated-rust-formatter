@@ -63,7 +63,7 @@ fn run(arguments: Arguments) -> Result<bool> {
 
         fs::File::create_new(config::CONFIG)
             .context("cannot create orfmt.json")?
-            .write_all(config::STARTER.as_bytes())?;
+            .write_all(config::starter()?.as_bytes())?;
 
         println!("Created orfmt.json");
 

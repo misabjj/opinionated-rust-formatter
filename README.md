@@ -70,10 +70,9 @@ vendor, node_modules and symlinks.
   indented line and align the closing bracket with the opening line.
 - Use one space on each side of `=` in `let` bindings, preserving line breaks
   and comments around the initializer.
-- Separate multiline assignments with a blank line on each side, including
-  assignments that wrap after `=` or expand into a multiline `json!` value.
-- Add a blank line after a multiline `let` binding. Keep consecutive short
-  bindings and short assignments together.
+- Leave a blank line after a multiline `let` binding and on both sides of a
+  multiline reassignment. Count line breaks added during formatting, including
+  those inside macros and nested calls. Keep short bindings together.
 - Expand nonempty `json!` objects with quoted keys, one field per line.
   Put each object in a JSON array on its own indented block.
   Split method chains in JSON fields when a closure builds a nested `json!`
@@ -103,12 +102,11 @@ vendor, node_modules and symlinks.
   with the statement they describe.
 - Space the `=` in `if let` and `while let` conditions. Put the opening brace
   on its own line aligned with `if` when the condition spans multiple lines.
-- Expand compact `if`, `else` and `match` bodies. Space binary operators,
-  match arrows and pattern alternatives, including those in `matches!`.
+- Expand compact `if`, `else` and `match` bodies. Apply the same `match`
+  rules inside macro arguments. Space binary operators, match arrows and
+  pattern alternatives, including those in `matches!`.
 - Leave a blank line before a block’s final expression without a semicolon
   when another statement precedes it.
-- Format Rust `match` expressions inside macro arguments, including nested
-  groups. Space the arm arrows and leave a blank line between arms.
 - For multiline match guards with a block, keep `if` beside the pattern
   when it fits. Put `=> {` on a new line aligned with the pattern.
 - Separate control flow, `return`, `continue` and match arms with blank lines.
@@ -117,6 +115,8 @@ vendor, node_modules and symlinks.
   and closing parentheses paired, put one element per line and add a final
   comma inside the tuple. Keep short calls in the tuple inline when they fit.
 - Remove blank lines between call arguments when no comment intervenes.
+- Respect `#[rustfmt::skip]` in both spacing and line wrapping, including
+  on macro statements, functions and methods in traits and impls.
 - Split chains with at least three method calls before each method dot.
   In struct literal fields, split chains of two or more methods, including
   struct literals passed to macros such as `create!`.
@@ -166,6 +166,13 @@ The [extension](vscode/README.md) bundles the CLI for the build host.
 A local rustfmt installation is still required.
 
 ## Development
+
+The layout pass visits nested expressions before deciding how much space
+to leave between statements. Keep statement spacing in
+[`statements.rs`](src/layout/statements.rs) and chain rules in
+[`chains.rs`](src/layout/chains.rs). The layout and width passes share
+[`arguments.rs`](src/layout/arguments.rs) for function and method calls and
+[`skip.rs`](src/layout/skip.rs) for skipped nodes.
 
 ```sh
 cargo test --locked

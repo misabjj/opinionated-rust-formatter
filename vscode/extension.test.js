@@ -16,6 +16,10 @@ test("format the live buffer and respect configuration without writing to disk",
     context.after(() => fs.rmSync(folder, {recursive:true,force:true}));
     const file = path.join(folder, "demo.rs");
     const config = await initializeConfig(binary, folder);
+    const defaults = JSON.parse(fs.readFileSync(config, "utf8"));
+    const schema = require("./orfmt.schema.json").properties;
+    assert.equal(defaults.maxWidth, schema.maxWidth.default);
+    assert.equal(defaults.indentSize, schema.indentSize.default);
     await assert.rejects(initializeConfig(binary, folder));
     const format = source => formatSource(binary,source,file,new AbortController().signal);
     fs.writeFileSync(config, '{"indentSize":2}');

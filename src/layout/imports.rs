@@ -1,4 +1,4 @@
-use super::{Layout, skipped};
+use super::{Layout, comma_separated, skipped};
 use std::collections::{HashMap, VecDeque};
 use syn::{Item, ItemUse, UseGroup, UseTree, spanned::Spanned, visit::Visit};
 
@@ -90,12 +90,10 @@ impl Layout<'_> {
         let (body, closing) = self.indented_breaks(import.use_token.span);
         let mut previous = braces.open();
 
-        for pair in group.items.pairs() {
-            self.whitespace(previous, pair.value().span(), &body);
+        for (item, end) in comma_separated(&group.items) {
+            self.whitespace(previous, item.span(), &body);
 
-            previous = pair
-                .punct()
-                .map_or_else(|| pair.value().span(), |comma| comma.span());
+            previous = end;
         }
 
         let ending = if group.items.trailing_punct() {

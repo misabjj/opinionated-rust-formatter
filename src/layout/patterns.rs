@@ -1,38 +1,32 @@
-use super::Layout;
-use syn::{Pat, PatStruct, spanned::Spanned};
-
-pub(super) fn expands(pattern: &Pat) -> bool {
-    match pattern {
-        Pat::Type(typed) => expands(&typed.pat),
-
-        Pat::Struct(record) => {
-            record.fields.len() + usize::from(record.rest.is_some()) >= 3
-                || record.span().start().line != record.span().end().line
-        }
-
-        _ => false,
-    }
-}
+use super::{Layout, comma_separated};
+use syn::{PatStruct, spanned::Spanned};
 
 impl Layout<'_> {
     pub(super) fn struct_pattern(&mut self, record: &PatStruct) {
+        let entries = record.fields.len() + usize::from(record.rest.is_some());
+
+        if entries < 3
+            && record.span().start().line == record.span().end().line {
+            return;
+        }
+
         let braces = record.brace_token.span;
         let (body, closing) = self.indented_breaks(record.path.span());
         self.inline_space(record.path.span(), braces.open());
         let mut previous = braces.open();
 
-        for pair in record.fields.pairs() {
-            let field = pair.value();
+        for (field, end) in comma_separated(&record.fields) {
             self.whitespace(previous, field.span(), &body);
 
             if let Some(colon) = field.colon_token {
-                self.whitespace(field.member.span(), colon.span, "");
-                self.inline_space(colon.span, field.pat.span());
+                self.named_field(
+                    field.member.span(),
+                    colon.span,
+                    field.pat.span(),
+                );
             }
 
-            previous = pair
-                .punct()
-                .map_or_else(|| field.span(), |comma| comma.span());
+            previous = end;
         }
 
         if let Some(rest) = &record.rest {

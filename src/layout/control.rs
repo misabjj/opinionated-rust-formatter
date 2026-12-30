@@ -1,4 +1,4 @@
-use super::Layout;
+use super::{Layout, line_break};
 use syn::{Expr, spanned::Spanned};
 
 pub(super) fn macro_matches(
@@ -95,7 +95,12 @@ impl Layout<'_> {
                 <= self.width
     }
 
-    fn branch_body(&mut self, block: &syn::Block, body: &str, closing: &str) {
+    pub(super) fn branch_body(
+        &mut self,
+        block: &syn::Block,
+        body: &str,
+        closing: &str,
+    ) {
         let braces = block.brace_token.span;
 
         if let (Some(first), Some(last)) =
@@ -124,7 +129,7 @@ impl Layout<'_> {
 
         let arrow = arm.fat_arrow_token.span();
         let base = self.line_indent(pattern);
-        let arrow_break = format!("\n{}", " ".repeat(base));
+        let arrow_break = line_break(base);
         self.whitespace(condition, arrow, &arrow_break);
         self.whitespace(arrow, block.block.brace_token.span.open(), " ");
 
@@ -178,8 +183,8 @@ impl Layout<'_> {
         let braces = expression.brace_token.span;
         let base = self.expression_indent(expression.match_token.span);
 
-        let body = format!("\n{}", " ".repeat(base + self.indent));
-        let closing = format!("\n{}", " ".repeat(base));
+        let body = line_break(base + self.indent);
+        let closing = line_break(base);
         self.inline_space(expression.expr.span(), braces.open());
         let mut previous = braces.open();
 
@@ -197,8 +202,7 @@ impl Layout<'_> {
                 self.gap(previous, arm.span(), true);
             }
 
-            self.inline_space(pattern_end, arrow);
-            self.inline_space(arrow, arm.body.span());
+            self.space_around(pattern_end, arrow, arm.body.span());
             previous = arm.span();
         }
 
