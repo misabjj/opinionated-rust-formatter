@@ -124,6 +124,9 @@ vendor, node_modules and symlinks.
   Leave a blank line after the expanded assignment. Count only method calls
   in the chain, so `response.json().ok()?` splits and `Url::parse(input).ok()?`
   stays compact. Calls in arguments are counted independently.
+  When a method starts on a new line, put its `.await` or `.await?` on
+  the next line at the same indentation. Keep short calls like
+  `cache.get(key).await?` together.
   When a multiline method chain is the only argument to a function or
   method, indent it one level inside the parentheses, without a trailing comma.
   Leave a blank line before a standalone chain of two or more methods

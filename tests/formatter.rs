@@ -363,6 +363,42 @@ fn indents_chain_arguments_relative_to_the_wrapped_outer_method() {
 }
 
 #[test]
+fn puts_await_on_its_own_line_in_wrapped_method_chains() {
+    let source = r#"async fn load() {
+    let banners = query
+        .clone()
+        .lock_for_update()
+        .get().await?;
+
+    let next = cache.get(key).await?;
+}
+"#;
+
+    let expected = source.replace(".get().await?", ".get()\n        .await?");
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn aligns_plain_and_fallible_awaits_with_surrounding_methods() {
+    let source = r#"async fn sync() {
+    client.fetch().await?.prepare().save().await;
+}
+"#;
+
+    let expected = r#"async fn sync() {
+    client
+        .fetch()
+        .await?
+        .prepare()
+        .save()
+        .await;
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn methods_and_chains() {
     let result = formatted(
         "impl App {fn start(){client.find().send().read();}fn end(){let data=source.get().read();finish(data);}}",
@@ -1535,7 +1571,8 @@ fn expands_a_multiline_tuple_as_one_method_argument() {
             CourseModule::release_at,
             thumbnail.alias("thumbnail_id"),
         ))
-        .get::<Module>().await?;
+        .get::<Module>()
+        .await?;
 }
 "#;
 

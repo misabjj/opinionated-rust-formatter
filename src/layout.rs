@@ -1282,6 +1282,32 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         visit::visit_field_value(self, field);
     }
 
+    fn visit_expr_await(&mut self, wait: &'tree syn::ExprAwait) {
+        visit::visit_expr_await(self, wait);
+
+        let Expr::MethodCall(method) = &*wait.base else {
+            return;
+        };
+
+        let receiver = method.receiver.span();
+        let dot = method.dot_token.span;
+        let gap = receiver.byte_range().end..=dot.byte_range().start;
+
+        if receiver.end().line != dot.start().line
+            || self
+                .edits
+                .range(gap)
+                .any(|(_, (_, text))| text.contains('\n'))
+        {
+            let indent = self.expression_indent(method.method.span());
+            self.whitespace(
+                wait.base.span(),
+                wait.dot_token.span,
+                &format!("\n{}", " ".repeat(indent)),
+            );
+        }
+    }
+
     fn visit_expr_array(&mut self, array: &'tree syn::ExprArray) {
         if skipped(&array.attrs) {
             return;
@@ -1417,10 +1443,12 @@ mod tests {
     });
 }"#;
 
-        let expected = input.replace(
-            "                return Ok(false)\n            };",
-            "                    return Ok(false)\n                };",
-        );
+        let expected = input
+            .replace("().await? else", "()\n                .await? else")
+            .replace(
+                "                return Ok(false)\n            };",
+                "                    return Ok(false)\n                };",
+            );
 
         assert_eq!(apply(input, 4).unwrap(), expected);
         assert_eq!(apply(&expected, 4).unwrap(), expected);
