@@ -96,8 +96,10 @@ vendor, node_modules and symlinks.
 - Remove blank lines between call arguments when no comment intervenes.
 - Split chains with at least three method calls before each method dot.
   Also split two-method chains when a closure spans multiple lines or
-  when a `let` initializer ends in `?`.
-  Calls in arguments are counted independently.
+  when the right-hand side of a `let` binding or reassignment ends in `?`.
+  Leave a blank line after the expanded assignment. Count only method calls
+  in the chain, so `response.json().ok()?` splits and `Url::parse(input).ok()?`
+  stays compact. Calls in arguments are counted independently.
 
 ```rust
 fn claim() {

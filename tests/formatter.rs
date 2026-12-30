@@ -851,3 +851,32 @@ fn keeps_short_bindings_compact_around_a_fallible_chain() {
 
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn splits_fallible_chains_in_typed_bindings_and_reassignments() {
+    let source = r#"fn load() {
+    let session: Session = response.json().ok()?;
+    let url = url::Url::parse(&session.url).ok()?;
+    state.count = input.trim().parse::<usize>()?;
+    state.label = input.trim().to_owned();
+    state.url = url::Url::parse(&session.url).ok()?;
+}
+"#;
+
+    let expected = r#"fn load() {
+    let session: Session = response
+        .json()
+        .ok()?;
+
+    let url = url::Url::parse(&session.url).ok()?;
+    state.count = input
+        .trim()
+        .parse::<usize>()?;
+
+    state.label = input.trim().to_owned();
+    state.url = url::Url::parse(&session.url).ok()?;
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}

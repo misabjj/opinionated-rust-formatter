@@ -246,8 +246,14 @@ fn separate(statement: &Stmt, after: bool) -> bool {
                 .init
                 .as_ref()
                 .is_some_and(|init| init.diverge.is_some())
-            || fallible_chain(value).is_some()
             || awaited_create(value).is_some())
+    {
+        return true;
+    }
+
+    if after
+        && matches!(statement, Stmt::Local(_) | Stmt::Expr(Expr::Assign(_), _))
+        && fallible_chain(value).is_some()
     {
         return true;
     }
@@ -361,9 +367,7 @@ impl Layout<'_> {
         self.inline_space(binding.pat.span(), init.eq_token.span);
         self.inline_space(init.eq_token.span, init.expr.span());
 
-        if let Some(calls) = fallible_chain(&init.expr) {
-            self.wrap_methods(&init.expr, calls);
-        }
+        self.wrap_fallible_chain(&init.expr);
 
         if let Some((keyword, branch)) = &init.diverge
             && let Expr::Block(fallback) = &**branch
@@ -722,6 +726,12 @@ impl Layout<'_> {
         }
     }
 
+    fn wrap_fallible_chain(&mut self, value: &Expr) {
+        if let Some(calls) = fallible_chain(value) {
+            self.wrap_methods(value, calls);
+        }
+    }
+
     fn chain(&mut self, value: &Expr) {
         let Expr::MethodCall(call) = value else {
             return;
@@ -971,6 +981,10 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             Expr::Let(binding) => {
                 self.inline_space(binding.pat.span(), binding.eq_token.span);
                 self.inline_space(binding.eq_token.span, binding.expr.span());
+            }
+
+            Expr::Assign(assignment) if !skipped(&assignment.attrs) => {
+                self.wrap_fallible_chain(&assignment.right);
             }
 
             Expr::If(branch) => self.conditional(branch),
