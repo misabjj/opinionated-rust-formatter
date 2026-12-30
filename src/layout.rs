@@ -362,6 +362,7 @@ impl Layout<'_> {
             .collect();
 
         let mut previous = object.span_open();
+        let mut value_start = None;
 
         for (index, token) in tokens.iter().enumerate() {
             let starts_field = index == 0
@@ -387,6 +388,10 @@ impl Layout<'_> {
                 ] = &tokens[index..]
                 && colon.as_char() == ':'
             {
+                if let Some(start) = value_start.replace(index + 2) {
+                    self.json_chain(&tokens[start..index - 1], field_indent);
+                }
+
                 self.whitespace(previous, key.span(), &field_break);
                 self.whitespace(key.span(), colon.span(), "");
                 self.whitespace(colon.span(), value.span(), " ");
@@ -401,11 +406,84 @@ impl Layout<'_> {
             previous = token.span();
         }
 
+        if let Some(start) = value_start {
+            let trailing = matches!(
+                tokens.last(),
+                Some(TokenTree::Punct(comma)) if comma.as_char() == ','
+            );
+
+            self.json_chain(
+                &tokens[start..tokens.len() - usize::from(trailing)],
+                field_indent,
+            );
+        }
+
         self.whitespace(
             previous,
             object.span_close(),
             &format!("\n{}", " ".repeat(base)),
         );
+    }
+
+    fn json_chain(&mut self, tokens: &[TokenTree], base: usize) {
+        if !tokens.iter().any(|token| {
+            matches!(
+                token,
+                TokenTree::Punct(dot) if dot.as_char() == '.'
+            )
+        }) {
+            return;
+        }
+
+        let Ok(value) = syn::parse2::<Expr>(tokens
+            .iter()
+            .cloned()
+            .collect())
+        else {
+            return;
+        };
+
+        let method_indent = base + self.indent;
+        let method_break = format!("\n{}", " ".repeat(method_indent));
+        let closure_indent = method_indent + self.indent;
+        let mut methods = Vec::new();
+        let mut current = &value;
+        let mut expanded = false;
+
+        while let Expr::MethodCall(call) = current {
+            methods.push(call);
+            current = &call.receiver;
+
+            if call.args.len() == 1
+                && let Some(Expr::Closure(closure)) = call.args.first()
+                && let Expr::Macro(body) = &*closure.body
+                && let Some(container) = json_container(&body.mac)
+            {
+                self.whitespace(
+                    call.paren_token.span.open(),
+                    closure.span(),
+                    &format!("\n{}", " ".repeat(closure_indent)),
+                );
+                self.whitespace(closure.or2_token.span, body.span(), " ");
+                self.json_entries(&container, closure_indent);
+                self.whitespace(
+                    call.args.span(),
+                    call.paren_token.span.close(),
+                    &method_break,
+                );
+                expanded = true;
+            }
+        }
+
+        if expanded {
+            for method in methods {
+                self.whitespace(
+                    method.receiver.span(),
+                    method.dot_token.span,
+                    &method_break,
+                );
+            }
+        }
     }
 
     fn macro_commas(&mut self, tokens: TokenStream) {

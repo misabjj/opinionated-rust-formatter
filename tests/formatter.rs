@@ -509,3 +509,40 @@ fn expands_multiple_json_objects_and_keeps_trailing_comma() {
         "{result}"
     );
 }
+
+#[test]
+fn expands_chains_with_json_closures_inside_json_fields() {
+    let source = r#"fn checkout() {
+    let payload = json!({
+        "payment_methods": {
+            "excluded_payment_types": exclusions.into_iter().map(
+                |id|json!({"id":id})
+            ).collect::<Vec<_>>()
+        }
+    });
+}"#;
+
+    let expected = r#"fn checkout() {
+    let payload = json!({
+        "payment_methods": {
+            "excluded_payment_types": exclusions
+                .into_iter()
+                .map(
+                    |id| json!({
+                        "id": id
+                    })
+                )
+                .collect::<Vec<_>>()
+        }
+    });
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+    let compact = source.replace(
+        ".map(\n                |id|json!({\"id\":id})\n            )",
+        ".map(|id|json!({\"id\":id}))",
+    );
+
+    assert_eq!(formatted(&compact), expected);
+}

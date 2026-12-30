@@ -66,6 +66,8 @@ vendor, node_modules and symlinks.
   Consecutive short bindings stay together.
 - Expand nonempty `json!` objects with quoted keys, one field per line.
   Put each object in a JSON array on its own indented block.
+  Split method chains in JSON fields when a closure builds a nested `json!`
+  object or array of objects.
   Put the macro on its own line when it is the only call argument.
 - Expand awaited `create!(Model { ... , .. })` bindings. Put `..` on its own
   line and keep `}).await?;` together.
