@@ -292,6 +292,77 @@ fn keeps_else_and_separates_match_arms() {
 }
 
 #[test]
+fn indents_a_multiline_chain_inside_a_result() {
+    let source = r#"fn collect_media() {
+    Ok(banners
+        .into_iter()
+        .map(|banner| super::super::StoredMedia {
+            disk: banner.disk,
+            path: banner.path,
+        })
+        .collect())
+}
+"#;
+
+    let expected = r#"fn collect_media() {
+    Ok(
+        banners
+            .into_iter()
+            .map(|banner| super::super::StoredMedia {
+                disk: banner.disk,
+                path: banner.path,
+            })
+            .collect()
+    )
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn indents_chains_expanded_inside_method_arguments_and_keeps_short_calls() {
+    let source = r#"fn store() {
+    cache.store(items.iter().cloned().collect());
+    save(input.trim().to_owned());
+}
+"#;
+
+    let expected = r#"fn store() {
+    cache.store(
+        items
+            .iter()
+            .cloned()
+            .collect()
+    );
+
+    save(input.trim().to_owned());
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn indents_chain_arguments_relative_to_the_wrapped_outer_method() {
+    let source = "fn save() { cache.get().store(data.iter().cloned().collect()).flush(); }";
+    let expected = r#"fn save() {
+    cache
+        .get()
+        .store(
+            data
+                .iter()
+                .cloned()
+                .collect()
+        )
+        .flush();
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn methods_and_chains() {
     let result = formatted(
         "impl App {fn start(){client.find().send().read();}fn end(){let data=source.get().read();finish(data);}}",

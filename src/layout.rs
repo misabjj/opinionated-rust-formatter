@@ -441,6 +441,22 @@ impl Layout<'_> {
         indent + extra
     }
 
+    // An enclosing chain or match arm may already have moved this expression.
+    fn expression_indent(&self, anchor: Span) -> usize {
+        let start = anchor.byte_range().start;
+        let line_start = self.source[..start]
+            .rfind('\n')
+            .map_or(0, |index| index + 1);
+
+        self.edits
+            .range(line_start..start)
+            .rev()
+            .find_map(|(_, (_, text))| {
+                text.rsplit_once('\n').map(|(_, indent)| indent.len())
+            })
+            .unwrap_or_else(|| self.line_indent(anchor))
+    }
+
     fn indented_breaks(&self, anchor: Span) -> (String, String) {
         let base = self.line_indent(anchor);
 
@@ -653,10 +669,12 @@ impl Layout<'_> {
             return;
         }
 
-        let Ok(value) = syn::parse2::<Expr>(tokens
-            .iter()
-            .cloned()
-            .collect())
+        let Ok(value) = syn::parse2::<Expr>(
+            tokens
+                .iter()
+                .cloned()
+                .collect()
+        )
         else {
             return;
         };
@@ -791,30 +809,7 @@ impl Layout<'_> {
             && let Some(container) =
                 MacroArgument::expanded(&argument.mac, self.width)
         {
-            let base = self.line_indent(parens.span.open());
-            let indent = base + self.indent;
-            self.whitespace(
-                parens.span.open(),
-                argument.span(),
-                &format!("\n{}", " ".repeat(indent)),
-            );
-
-            self.whitespace(
-                args.span(),
-                parens.span.close(),
-                &format!("\n{}", " ".repeat(base)),
-            );
-
-            // rustfmt may add a trailing comma only on the first pass.
-            if let Some(comma) =
-                args
-                    .pairs()
-                    .next()
-                    .and_then(|pair| pair.punct().copied())
-            {
-                let range = comma.span().byte_range();
-                self.edits.insert(range.start, (range.end, String::new()));
-            }
+            let indent = self.wrap_single_argument(parens, args);
 
             match container {
                 MacroArgument::Json(object) => {
@@ -838,13 +833,79 @@ impl Layout<'_> {
         }
     }
 
+    fn wrap_single_argument(
+        &mut self,
+        parens: syn::token::Paren,
+        args: &syn::punctuated::Punctuated<Expr, syn::Token![,]>,
+    ) -> usize {
+        let open = parens.span.open();
+        let base = self.expression_indent(open);
+        let indent = base + self.indent;
+        self.whitespace(
+            open,
+            args.span(),
+            &format!("\n{}", " ".repeat(indent)),
+        );
+
+        self.whitespace(
+            args.span(),
+            parens.span.close(),
+            &format!("\n{}", " ".repeat(base)),
+        );
+
+        // rustfmt may add a trailing comma only on the first pass.
+        if let Some(comma) =
+            args
+                .pairs()
+                .next()
+                .and_then(|pair| pair.punct().copied())
+        {
+            let range = comma.span().byte_range();
+            self.edits.insert(range.start, (range.end, String::new()));
+        }
+
+        indent
+    }
+
+    fn chain_argument(&mut self, value: &Expr) {
+        let (parens, args) = match value {
+            Expr::Call(call) => (call.paren_token, &call.args),
+
+            Expr::MethodCall(call) => (call.paren_token, &call.args),
+
+            _ => return,
+        };
+
+        if args.len() == 1
+            && let Some(argument) = args.first()
+            && self.is_multiline(argument.span())
+            && methods(argument).len() >= 2
+        {
+            self.indent_inline_expression(parens.span.open(), argument.span());
+            self.wrap_single_argument(parens, args);
+        }
+    }
+
     // Shift only line-leading tokens, never the contents of multiline strings.
     fn indent_tokens(&mut self, tokens: TokenStream, offset: usize) {
         self.shift_tokens(tokens, offset, self.indent as isize);
     }
 
-    fn indent_array_element(&mut self, element: Span) {
+    fn indent_inline_expression(
+        &mut self,
+        previous: Span,
+        element: Span,
+    ) -> bool {
         let range = element.byte_range();
+
+        if previous.end().line != element.start().line
+            || !self.source[previous.byte_range().end..range.start]
+                .trim()
+                .is_empty()
+        {
+            return false;
+        }
+
         let padding = " ".repeat(self.indent);
 
         // Include new lines introduced by nested expressions in this pass.
@@ -859,6 +920,8 @@ impl Layout<'_> {
         {
             self.indent_tokens(tokens, range.start);
         }
+
+        true
     }
 
     fn shift_tokens(
@@ -932,7 +995,7 @@ impl Layout<'_> {
     }
 
     fn wrap_methods(&mut self, value: &Expr, calls: Vec<&syn::ExprMethodCall>) {
-        let base = self.line_indent(value.span());
+        let base = self.expression_indent(value.span());
         let indent = " ".repeat(base + self.indent);
 
         for method in calls {
@@ -1241,13 +1304,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         for pair in array.elems.pairs() {
             let element = pair.value().span();
 
-            if previous.end().line == element.start().line
-                && self.source
-                    [previous.byte_range().end..element.byte_range().start]
-                    .trim()
-                    .is_empty()
-            {
-                self.indent_array_element(element);
+            if self.indent_inline_expression(previous, element) {
                 self.needs_reformat |= array.elems.len() > 1;
             }
 
@@ -1302,6 +1359,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_expr(self, value);
+        self.chain_argument(value);
     }
 }
 

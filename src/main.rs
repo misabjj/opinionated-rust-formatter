@@ -253,7 +253,7 @@ fn format_pass(
             path
                 .ancestors()
                 .find(|ancestor| ancestor.is_dir())
-                .context("no project directory")?,
+                .context("no project directory")?
         )
         .args([
             "--edition",
