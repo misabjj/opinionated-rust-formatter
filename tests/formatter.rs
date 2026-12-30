@@ -568,3 +568,23 @@ fn separates_expanded_json_assignments_from_previous_statements() {
 
     assert!(compact.contains("prepare();\n\n    payload"));
 }
+
+#[test]
+fn spaces_braced_macros_without_changing_sql() {
+    let source = r#"fn update() {
+    query.update_values(
+        db::values!{
+            status:status,
+            payment_method:method,
+            external_payment_id:payment,
+            external_checkout_id:db::raw!(
+                "CASE WHEN status='requires_action' THEN COALESCE(external_checkout_id,external_payment_id) ELSE external_checkout_id END"
+            )
+        }
+    );
+    custom!(key=>fields!{status:status});
+}
+"#;
+
+    assert_eq!(formatted(source), source.replace("!{", "! {"));
+}

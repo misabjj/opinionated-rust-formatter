@@ -492,12 +492,26 @@ impl Layout<'_> {
         }
     }
 
-    fn macro_commas(&mut self, tokens: TokenStream) {
+    fn macro_spacing(&mut self, tokens: TokenStream) {
         let mut tokens = tokens.into_iter().peekable();
 
+        let mut previous_is_ident = false;
+
         while let Some(token) = tokens.next() {
+            let is_ident = matches!(token, TokenTree::Ident(_));
+
             match token {
-                TokenTree::Group(group) => self.macro_commas(group.stream()),
+                TokenTree::Group(group) => self.macro_spacing(group.stream()),
+
+                TokenTree::Punct(bang)
+                    if previous_is_ident && bang.as_char() == '!' =>
+                {
+                    if let Some(TokenTree::Group(group)) = tokens.peek()
+                        && group.delimiter() == Delimiter::Brace
+                    {
+                        self.inline_space(bang.span(), group.span_open());
+                    }
+                }
 
                 TokenTree::Punct(comma) if comma.as_char() == ',' => {
                     if let Some(next) = tokens.peek()
@@ -512,6 +526,8 @@ impl Layout<'_> {
 
                 _ => {}
             }
+
+            previous_is_ident = is_ident;
         }
     }
 
@@ -599,6 +615,10 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             return;
         }
 
+        if let syn::MacroDelimiter::Brace(braces) = &invocation.delimiter {
+            self.inline_space(invocation.bang_token.span, braces.span.open());
+        }
+
         if let Some(object) = json_container(invocation)
             && !self
                 .wrapped_objects
@@ -607,7 +627,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             self.json_entries(&object, self.line_indent(invocation.span()));
         }
 
-        self.macro_commas(invocation.tokens.clone());
+        self.macro_spacing(invocation.tokens.clone());
 
         if !invocation
             .path
