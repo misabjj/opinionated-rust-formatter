@@ -7,6 +7,11 @@ on:
   release:
     types: [published]
   workflow_dispatch:
+    inputs:
+      release_digest:
+        description: SHA256 of SHA256SUMS to publish the current release without rebuilding. Leave empty for a test build.
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -34,7 +39,7 @@ jobs:
 
   build:
     needs: test
-    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'release' && !github.event.release.prerelease)
+    if: (github.event_name == 'workflow_dispatch' && !inputs.release_digest) || (github.event_name == 'release' && !github.event.release.prerelease)
     strategy:
       fail-fast: false
       matrix:
@@ -92,9 +97,41 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
 
+  recover:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.release_digest != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify the nine release packages against the operator's digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ inputs.release_digest }}
+        run: |
+          [[ "$DIGEST" =~ ^[0-9a-f]{64}$ ]]
+          version=$(node -p "require('./vscode/package.json').version")
+          gh release download "v$version" --pattern '*.vsix' --pattern SHA256SUMS --dir packages
+          cd packages
+          echo "$DIGEST  SHA256SUMS" | sha256sum --check
+          export LC_ALL=C
+          packages=(opinionated-rust-formatter-*-"$version".vsix)
+          test "${#packages[@]}" -eq 9
+          sha256sum "${packages[@]}" | diff SHA256SUMS -
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: vsix-release
+          path: packages/*.vsix
+          if-no-files-found: error
+          retention-days: 1
+
   publish:
-    if: github.event_name == 'release' && github.repository == 'misabjj/opinionated-rust-formatter'
-    needs: build
+    needs: [test, build, recover]
+    if: >-
+      !cancelled() && github.repository == 'misabjj/opinionated-rust-formatter' &&
+      needs.test.result == 'success' &&
+      ((github.event_name == 'release' && needs.build.result == 'success') ||
+      needs.recover.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: marketplace
