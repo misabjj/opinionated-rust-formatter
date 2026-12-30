@@ -641,6 +641,23 @@ fn separates_multiline_assignments_including_breaks_after_equals() {
 }
 
 #[test]
+fn spaces_arithmetic_in_indices_without_changing_string_keys() {
+    let source = r#"fn update() {
+    daily[(day-1) as usize]["users"] = json!(count);
+    totals[week+1]["day-1"] = json!(value);
+}
+"#;
+
+    let expected = r#"fn update() {
+    daily[(day - 1) as usize]["users"] = json!(count);
+    totals[week + 1]["day-1"] = json!(value);
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn separates_expanded_json_assignments_from_surrounding_statements() {
     let source = r#"fn checkout() {
     let receipt = &checkout.return_url;
