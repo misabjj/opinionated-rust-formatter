@@ -672,3 +672,17 @@ fn separates_local_imports_from_following_code() {
     let expected = source.replace("Organization;\n", "Organization;\n\n");
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn separates_local_imports_before_their_leading_comment() {
+    let source = r#"fn lookup() {
+    let prefix = gateway.session_prefix();
+    // A buyer may close the Stripe tab without visiting the receipt. Bound the work per run.
+    use crate::models::organization::Organization;
+    use crate::models::payment::Payment;
+}
+"#;
+
+    let expected = source.replace("prefix();\n", "prefix();\n\n");
+    assert_eq!(formatted(source), expected);
+}

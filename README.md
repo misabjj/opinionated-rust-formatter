@@ -56,7 +56,8 @@ vendor, node_modules and symlinks.
 ## Formatting
 
 - Expand nonempty functions and methods and separate adjacent declarations.
-- Leave a blank line after the last local `use` before the next statement.
+- Separate groups of local `use` declarations from surrounding statements
+  with a blank line. Keep leading comments with the imports.
 - Use one space before field types in module-level structs. Keep rustfmt's
   alignment for local structs and insert a blank line before their attributes
   when they follow another statement.

@@ -850,10 +850,12 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         for pair in block.stmts.windows(2) {
-            let ends_imports = matches!(pair[0], Stmt::Item(Item::Use(_)))
-                && !matches!(pair[1], Stmt::Item(Item::Use(_)));
+            let previous_is_import =
+                matches!(pair[0], Stmt::Item(Item::Use(_)));
 
-            if ends_imports
+            let next_is_import = matches!(pair[1], Stmt::Item(Item::Use(_)));
+
+            if previous_is_import != next_is_import
                 || separate(&pair[0], true)
                 || separate(&pair[1], false)
             {
