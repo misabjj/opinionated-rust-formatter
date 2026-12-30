@@ -115,7 +115,7 @@ vendor, node_modules and symlinks.
 - Split chains with at least three method calls before each method dot.
   In struct literal fields, split chains of two or more methods, including
   struct literals passed to macros such as `create!`.
-  Also split two-method chains when a closure spans multiple lines or
+  Also split two-method chains when either argument list spans multiple lines or
   when the right-hand side of a `let` binding or reassignment ends in `?`.
   Leave a blank line after the expanded assignment. Count only method calls
   in the chain, so `response.json().ok()?` splits and `Url::parse(input).ok()?`

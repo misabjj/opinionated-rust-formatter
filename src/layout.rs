@@ -172,7 +172,13 @@ fn has_multiline_closure(call: &syn::ExprMethodCall) -> bool {
 fn split_chain(calls: &[&syn::ExprMethodCall]) -> bool {
     calls.len() >= 3
         || (calls.len() == 2
-            && calls.iter().any(|call| has_multiline_closure(call)))
+            && calls
+                .iter()
+                .any(|call| {
+                    let parens = call.paren_token.span;
+
+                    parens.open().start().line != parens.close().end().line
+                }))
 }
 
 fn json_container(invocation: &syn::Macro) -> Option<Group> {

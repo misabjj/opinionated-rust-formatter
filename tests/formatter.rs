@@ -700,6 +700,63 @@ fn spaces_braced_macros_without_changing_sql() {
 }
 
 #[test]
+fn splits_method_chains_with_multiline_arguments() {
+    let source = r#"fn migrate() {
+    schema.create("orders", |table| {
+        if enabled {
+            table.index(["provider", "external_payment_id"]).name(
+                "product_payment_attempts_provider_external_payment_id_index",
+            );
+        }
+    });
+}
+"#;
+
+    let expected = r#"fn migrate() {
+    schema.create("orders", |table| {
+        if enabled {
+            table
+                .index(["provider", "external_payment_id"])
+                .name(
+                    "product_payment_attempts_provider_external_payment_id_index",
+                );
+        }
+    });
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn splits_chains_when_the_first_method_has_multiline_arguments() {
+    let source = r#"fn configure() {
+    table.index([
+        "account_identifier",
+        "external_payment_identifier",
+        "provider_transaction_identifier",
+    ]).unique();
+    table.index(["provider"]).unique();
+}
+"#;
+
+    let expected = r#"fn configure() {
+    table
+        .index([
+            "account_identifier",
+            "external_payment_identifier",
+            "provider_transaction_identifier",
+        ])
+        .unique();
+
+    table.index(["provider"]).unique();
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn splits_two_methods_with_a_multiline_closure() {
     let source = r#"fn checkout() {
     let id = pref["id"].as_str().filter(|s| {
