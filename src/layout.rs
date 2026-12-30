@@ -99,7 +99,7 @@ fn methods(mut value: &Expr) -> Vec<Span> {
     }
 }
 
-fn json_object(invocation: &syn::Macro) -> Option<Group> {
+fn json_container(invocation: &syn::Macro) -> Option<Group> {
     if invocation.path.segments.last()?.ident != "json" {
         return None;
     }
@@ -109,10 +109,36 @@ fn json_object(invocation: &syn::Macro) -> Option<Group> {
         return None;
     };
 
-    (tokens.next().is_none() && has_json_fields(&object)).then_some(object)
+    (tokens.next().is_none() && expandable_json(&object)).then_some(object)
 }
 
-fn has_json_fields(group: &Group) -> bool {
+fn expandable_json(group: &Group) -> bool {
+    if group.delimiter() == Delimiter::Bracket {
+        let mut elements = group.stream().into_iter();
+
+        while let Some(element) = elements.next() {
+            let TokenTree::Group(object) = element else {
+                return false;
+            };
+
+            if object.delimiter() != Delimiter::Brace
+                || !(object.stream().is_empty() || expandable_json(&object))
+            {
+                return false;
+            }
+
+            match elements.next() {
+                None => return true,
+
+                Some(TokenTree::Punct(comma)) if comma.as_char() == ',' => {}
+
+                _ => return false,
+            }
+        }
+
+        return !group.stream().is_empty();
+    }
+
     let mut tokens = group.stream().into_iter();
     group.delimiter() == Delimiter::Brace
         && matches!(tokens.next(), Some(TokenTree::Literal(_)))
@@ -326,7 +352,7 @@ impl Layout<'_> {
         self.edits.insert(start, (end, format!("{prefix}{indent}")));
     }
 
-    fn json_fields(&mut self, object: &Group, base: usize) {
+    fn json_entries(&mut self, object: &Group, base: usize) {
         let field_indent = base + self.indent;
         let field_break = format!("\n{}", " ".repeat(field_indent));
 
@@ -344,7 +370,15 @@ impl Layout<'_> {
                     TokenTree::Punct(comma) if comma.as_char() == ','
                 );
 
-            if starts_field
+            if starts_field && object.delimiter() == Delimiter::Bracket {
+                self.whitespace(previous, token.span(), &field_break);
+
+                if let TokenTree::Group(element) = token
+                    && !element.stream().is_empty()
+                {
+                    self.json_entries(element, field_indent);
+                }
+            } else if starts_field
                 && let [
                     TokenTree::Literal(key),
                     TokenTree::Punct(colon),
@@ -358,9 +392,9 @@ impl Layout<'_> {
                 self.whitespace(colon.span(), value.span(), " ");
 
                 if let TokenTree::Group(nested) = value
-                    && has_json_fields(nested)
+                    && expandable_json(nested)
                 {
-                    self.json_fields(nested, field_indent);
+                    self.json_entries(nested, field_indent);
                 }
             }
 
@@ -404,7 +438,7 @@ impl Layout<'_> {
     ) {
         if args.len() == 1
             && let Some(Expr::Macro(argument)) = args.first()
-            && let Some(object) = json_object(&argument.mac)
+            && let Some(object) = json_container(&argument.mac)
         {
             let base = self.line_indent(parens.span.open());
             let indent = base + self.indent;
@@ -431,7 +465,7 @@ impl Layout<'_> {
 
             self.wrapped_objects
                 .insert(object.span_open().byte_range().start);
-            self.json_fields(&object, indent);
+            self.json_entries(&object, indent);
         }
 
         for (pair, next) in args.pairs().zip(args.iter().skip(1)) {
@@ -481,12 +515,12 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             return;
         }
 
-        if let Some(object) = json_object(invocation)
+        if let Some(object) = json_container(invocation)
             && !self
                 .wrapped_objects
                 .contains(&object.span_open().byte_range().start)
         {
-            self.json_fields(&object, self.line_indent(invocation.span()));
+            self.json_entries(&object, self.line_indent(invocation.span()));
         }
 
         self.macro_commas(invocation.tokens.clone());

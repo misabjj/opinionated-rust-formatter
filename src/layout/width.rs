@@ -28,6 +28,7 @@ pub fn wrap(source: &mut String, width: usize, indent: usize) -> Result<bool> {
 
         let mut wrapper = Wrapper {
             layout: Layout::new(source, indent),
+            width,
             lines,
         };
 
@@ -44,6 +45,7 @@ pub fn wrap(source: &mut String, width: usize, indent: usize) -> Result<bool> {
 
 struct Wrapper<'source> {
     layout: Layout<'source>,
+    width: usize,
     lines: Vec<bool>,
 }
 
@@ -122,6 +124,20 @@ impl Wrapper<'_> {
 
         if before == self.layout.edits.len() {
             for group in nested {
+                // Keep a single argument intact when only the chain after it overflows.
+                if align
+                    && group.delimiter() == proc_macro2::Delimiter::Parenthesis
+                    && group.span_open().start().line
+                        == group.span_close().end().line
+                    && group.span_close().end().column <= self.width
+                    && group
+                        .stream()
+                        .into_iter()
+                        .count() == 1
+                {
+                    continue;
+                }
+
                 self.group(
                     group.span_open(),
                     group.span_close(),
@@ -213,7 +229,7 @@ impl<'tree> Visit<'tree> for Wrapper<'_> {
                 delimiter.open(),
                 delimiter.close(),
                 invocation.tokens.clone(),
-                super::json_object(invocation).is_some(),
+                super::json_container(invocation).is_some(),
             );
         }
     }

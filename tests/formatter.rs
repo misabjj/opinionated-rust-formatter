@@ -452,3 +452,60 @@ fn separates_local_structs_before_their_attributes() {
     let expected = source.replace("account;\n", "account;\n\n");
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn expands_json_arrays_of_objects() {
+    let source = r#"fn checkout() {
+    let payload = json!({
+        "items": [{
+            "id": product,
+            "title": checkout.title.chars().take(256).collect::<String>(),
+            "description": checkout.offer.chars().take(256).collect::<String>(),
+            "quantity": 1,
+            "currency_id": "BRL",
+            "unit_price": number
+        }],
+        "tags": ["first", "second"]
+    });
+}"#;
+
+    let expected = r#"fn checkout() {
+    let payload = json!({
+        "items": [
+            {
+                "id": product,
+                "title": checkout.title.chars().take(256).collect::<String>(),
+                "description": checkout.offer.chars().take(256).collect::<String>(),
+                "quantity": 1,
+                "currency_id": "BRL",
+                "unit_price": number
+            }
+        ],
+        "tags": ["first", "second"]
+    });
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn expands_multiple_json_objects_and_keeps_trailing_comma() {
+    let result = formatted(
+        r#"fn send(){let entries = json!([{"id":first},{"id":second},]);}"#,
+    );
+
+    assert!(
+        result.contains(
+            r#"json!([
+        {
+            "id": first
+        },
+        {
+            "id": second
+        },
+    ])"#
+        ),
+        "{result}"
+    );
+}
