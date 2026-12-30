@@ -27,7 +27,10 @@ pub struct Options {
 }
 
 pub fn resolve(path: &Path) -> Result<Option<Options>> {
-    let directory = path.parent().context("missing parent directory")?;
+    let directory = path
+        .parent()
+        .context("missing parent directory")?;
+
     let mut ancestors = Vec::new();
 
     for ancestor in directory.ancestors() {

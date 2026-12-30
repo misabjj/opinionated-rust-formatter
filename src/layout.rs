@@ -116,6 +116,16 @@ fn methods(mut value: &Expr) -> Vec<&syn::ExprMethodCall> {
     }
 }
 
+fn fallible_chain(value: &Expr) -> Option<Vec<&syn::ExprMethodCall>> {
+    let Expr::Try(attempt) = value else {
+        return None;
+    };
+
+    let calls = methods(&attempt.expr);
+
+    (calls.len() >= 2).then_some(calls)
+}
+
 fn split_chain(calls: &[&syn::ExprMethodCall]) -> bool {
     calls.len() >= 3
         || (calls.len() == 2
@@ -210,7 +220,10 @@ fn awaited_create(
         return None;
     }
 
-    let record = invocation.mac.parse_body::<syn::ExprStruct>().ok()?;
+    let record = invocation.mac
+        .parse_body::<syn::ExprStruct>()
+        .ok()?;
+
     let defaults = record.dot2_token?;
 
     if record.rest.is_some() || record.fields.is_empty() {
@@ -233,6 +246,7 @@ fn separate(statement: &Stmt, after: bool) -> bool {
                 .init
                 .as_ref()
                 .is_some_and(|init| init.diverge.is_some())
+            || fallible_chain(value).is_some()
             || awaited_create(value).is_some())
     {
         return true;
@@ -346,6 +360,10 @@ impl Layout<'_> {
 
         self.inline_space(binding.pat.span(), init.eq_token.span);
         self.inline_space(init.eq_token.span, init.expr.span());
+
+        if let Some(calls) = fallible_chain(&init.expr) {
+            self.wrap_methods(&init.expr, calls);
+        }
 
         if let Some((keyword, branch)) = &init.diverge
             && let Expr::Block(fallback) = &**branch
@@ -715,10 +733,12 @@ impl Layout<'_> {
 
         let calls = methods(value);
 
-        if !split_chain(&calls) {
-            return;
+        if split_chain(&calls) {
+            self.wrap_methods(value, calls);
         }
+    }
 
+    fn wrap_methods(&mut self, value: &Expr, calls: Vec<&syn::ExprMethodCall>) {
         let base = self.line_indent(value.span());
         let indent = " ".repeat(base + self.indent);
 

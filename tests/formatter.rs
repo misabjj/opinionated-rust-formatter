@@ -809,3 +809,45 @@ fn empty() {
 
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn splits_fallible_two_method_bindings_before_the_next_statement() {
+    let source = r#"fn lookup() {
+    let code = plan["code"].as_str().or_abort(500)?;
+    let existing = products
+        .iter()
+        .find(|product| product["metadata"]["platform_billing_plan"] == code);
+}
+"#;
+
+    let expected = r#"fn lookup() {
+    let code = plan["code"]
+        .as_str()
+        .or_abort(500)?;
+
+    let existing = products
+        .iter()
+        .find(|product| product["metadata"]["platform_billing_plan"] == code);
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn keeps_short_bindings_compact_around_a_fallible_chain() {
+    let source = r#"fn load() {
+    let input = read()?;
+    let count = input.trim().parse::<usize>()?;
+    let name = input.trim().to_owned();
+    let next = read()?;
+}
+"#;
+
+    let expected = source.replace(
+        "input.trim().parse::<usize>()?;",
+        "input\n        .trim()\n        .parse::<usize>()?;\n",
+    );
+
+    assert_eq!(formatted(source), expected);
+}

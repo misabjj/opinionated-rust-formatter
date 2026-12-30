@@ -193,7 +193,10 @@ fn process_batch(paths: &[PathBuf], arguments: &Arguments) -> Result<bool> {
 }
 
 fn replace(path: &Path, source: &str, output: &str) -> Result<()> {
-    let directory = path.parent().context("missing parent directory")?;
+    let directory = path
+        .parent()
+        .context("missing parent directory")?;
+
     let mut temp = tempfile::NamedTempFile::new_in(directory)?;
     temp.write_all(output.as_bytes())?;
     temp.as_file()
