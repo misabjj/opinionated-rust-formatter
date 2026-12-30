@@ -149,6 +149,7 @@ fn run(arguments: Arguments) -> Result<bool> {
 
 fn prepare(path: &Path) -> Result<Option<(String, String)>> {
     let absolute = path.canonicalize()?;
+
     let Some(options) = config::resolve(&absolute)? else {
         return Ok(None);
     };

@@ -150,6 +150,33 @@ fn separates_multiline_bindings_only_after_the_initializer() {
 }
 
 #[test]
+fn separates_let_else_from_preceding_bindings_and_keeps_leading_comments() {
+    let source = r#"async fn load() {
+    let id = queued.id;
+    let Some(row) = Invitation::pending()
+        .filter(Invitation::id.eq(&id) & Invitation::token.is_not_null())
+        .first()
+        .await?
+    else {
+        return Ok(());
+    };
+    let token = row.token;
+    // Decode the invitation.
+    let Ok(payload) = decode(token) else {
+        return Ok(());
+    };
+}
+"#;
+
+    let expected = source
+        .replace("queued.id;\n", "queued.id;\n\n")
+        .replace("};\n    let token", "};\n\n    let token")
+        .replace("row.token;\n", "row.token;\n\n");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn keeps_short_bindings_together() {
     let source =
         "fn run() {\n    let first = read()?;\n    let second = read()?;\n}\n";

@@ -81,8 +81,9 @@ vendor, node_modules and symlinks.
   Put the macro on its own line when it is the only call argument.
 - Expand awaited `create!(Model { ... , .. })` bindings. Put `..` on its own
   line and keep `}).await?;` together.
-- Align the closing brace of a `let ... else` block with the line containing
-  `else` and indent the body one level deeper.
+- Separate `let ... else` from surrounding statements with a blank line.
+  Keep leading comments with the binding. Align the closing brace with the
+  line containing `else` and indent the body one level deeper.
 - In brace-delimited macros with named fields, put one space after `:` and
   around `=>`. Expand nested `json!` objects and keep shorthand entries.
   Put a multiline record macro on its own line when it is the only argument.

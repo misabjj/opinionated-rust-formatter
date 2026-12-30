@@ -187,6 +187,7 @@ fn json_container(invocation: &syn::Macro) -> Option<Group> {
     }
 
     let mut tokens = invocation.tokens.clone().into_iter();
+
     let TokenTree::Group(object) = tokens.next()? else {
         return None;
     };
@@ -281,18 +282,24 @@ fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
         return matches!(statement, Stmt::Item(Item::Struct(_)));
     };
 
-    if after
-        && let Stmt::Local(binding) = statement
-        && (binding.let_token.span.start().line
-            < binding.semi_token.span.end().line
-            || binding
-                .init
-                .as_ref()
-                .is_some_and(|init| init.diverge.is_some())
-            || patterns::expands(&binding.pat)
-            || awaited_create(value).is_some())
-    {
-        return true;
+    if let Stmt::Local(binding) = statement {
+        let has_else = binding
+            .init
+            .as_ref()
+            .is_some_and(|init| init.diverge.is_some());
+
+        if has_else {
+            return true;
+        }
+
+        if after
+            && (binding.let_token.span.start().line
+                < binding.semi_token.span.end().line
+                || patterns::expands(&binding.pat)
+                || awaited_create(value).is_some())
+        {
+            return true;
+        }
     }
 
     let reassignment = matches!(statement, Stmt::Expr(Expr::Assign(_), _));
@@ -550,6 +557,7 @@ impl Layout<'_> {
     fn gap(&mut self, left: Span, right: Span, blank: bool) {
         let start = left.byte_range().end;
         let end = right.byte_range().start;
+
         let Some(space) = self.source.get(start..end) else {
             return;
         };
@@ -1516,6 +1524,7 @@ mod tests {
   invalid!(body => message("a=>b"), name => nested!(key=>value));
   invalid!(field /* keep */ => "error");
   other!(field=>message);
+
   let Some(value) = data else {
     return;
   };
