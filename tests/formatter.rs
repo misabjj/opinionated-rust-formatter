@@ -459,6 +459,27 @@ fn separates_local_structs_before_their_attributes() {
 }
 
 #[test]
+fn separates_local_structs_from_following_bindings() {
+    let source = r#"fn reviews() {
+    #[derive(db::FromRow)]
+    struct Rating {
+        count: i64,
+        average: Option<f64>,
+    }
+    let courses = CourseRecord::query()
+        .filter(
+            CourseRecord::product_id.eq(&product_id)
+                & CourseRecord::deleted_at.is_null(),
+        )
+        .select_column(CourseRecord::id);
+}
+"#;
+
+    let expected = source.replace("    }\n    let", "    }\n\n    let");
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn expands_json_arrays_of_objects() {
     let source = r#"fn checkout() {
     let payload = json!({

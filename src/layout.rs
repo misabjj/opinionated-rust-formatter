@@ -272,7 +272,7 @@ fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
     }
 
     let Some(value) = expression(statement) else {
-        return !after && matches!(statement, Stmt::Item(Item::Struct(_)));
+        return matches!(statement, Stmt::Item(Item::Struct(_)));
     };
 
     if after

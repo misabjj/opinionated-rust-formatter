@@ -60,8 +60,9 @@ vendor, node_modules and symlinks.
   with a blank line. Keep leading comments with the imports.
 - Preserve multiline grouped imports and separate them from neighboring
   imports with a blank line, including inside functions and inline modules.
-- Use one space before field types in all struct declarations. Insert a blank
-  line before a local struct and its attributes after another statement.
+- Use one space before field types in all struct declarations. Separate local
+  structs from surrounding statements with a blank line on each side.
+  Keep attributes attached to the struct.
 - Expand multiline struct patterns and patterns with three or more entries.
   Keep renamed fields and `..` intact, then separate the binding from the next statement.
 - Expand struct literals and align nearby fields using rustfmt.
