@@ -1,0 +1,5 @@
+/target
+/vscode/bin/
+/vscode/*.vsix
+/vscode/node_modules/
+/vscode/LICENSE

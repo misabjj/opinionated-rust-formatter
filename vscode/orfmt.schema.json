@@ -1,0 +1,39 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Opinionated Rust Formatter",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "maxWidth": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 80,
+      "description": "Target line width in columns. Lines without a safe break may be longer.",
+      "maximum": 10000
+    },
+    "indentSize": {
+      "type": "integer",
+      "enum": [
+        2,
+        4
+      ],
+      "description": "Spaces per indentation level.",
+      "default": 4
+    },
+    "ignore": {
+      "type": "array",
+      "description": "Patterns to skip relative to this config. Start with / to anchor a path here.",
+      "items": {
+        "type": "string",
+        "pattern": "\\S"
+      },
+      "examples": [
+        [
+          "/database/migrations/",
+          "generated/",
+          "*.generated.rs"
+        ]
+      ]
+    }
+  }
+}

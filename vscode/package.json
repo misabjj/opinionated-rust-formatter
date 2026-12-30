@@ -1,0 +1,32 @@
+{
+  "name": "opinionated-rust-formatter",
+  "displayName": "Opinionated Rust Formatter",
+  "description": "Format Rust with rustfmt, aligned struct literals, spaced control flow and multiline method chains.",
+  "publisher": "misabjj",
+  "version": "0.1.0",
+  "license": "MIT",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Formatters"],
+  "activationEvents": ["onLanguage:rust"],
+  "extensionKind": ["workspace"],
+  "main": "./extension.js",
+  "files": ["README.md", "LICENSE", "extension.js", "orfmt.schema.json", "bin/orfmt*"],
+  "capabilities": {
+    "virtualWorkspaces": false,
+    "untrustedWorkspaces": { "supported": false }
+  },
+  "contributes": {
+    "commands": [{
+      "command": "opinionatedRustFormatter.init",
+      "category": "Opinionated Rust Formatter",
+      "title": "Initialize Configuration"
+    }],
+    "jsonValidation": [{ "fileMatch": "orfmt.json", "url": "./orfmt.schema.json" }]
+  },
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "npm run build && node --test extension.test.js",
+    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies"
+  },
+  "devDependencies": { "@vscode/vsce": "4.1.1" }
+}

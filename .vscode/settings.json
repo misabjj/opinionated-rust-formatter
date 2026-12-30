@@ -1,0 +1,6 @@
+{
+  "[rust]": {
+    "editor.defaultFormatter": "misabjj.opinionated-rust-formatter",
+    "editor.formatOnSave": true
+  }
+}

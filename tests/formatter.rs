@@ -1,0 +1,187 @@
+use std::{
+    fs,
+    io::Write,
+    path::Path,
+    process::{Command, Output, Stdio},
+};
+
+fn invoke(root: &Path, args: &[&str], input: &str) -> Output {
+    let mut process = Command::new(env!("CARGO_BIN_EXE_orfmt"))
+        .current_dir(root)
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    process
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+
+    process.wait_with_output().unwrap()
+}
+
+fn run(root: &Path, args: &[&str], input: &str) -> String {
+    let output = invoke(root, args, input);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).unwrap()
+}
+
+fn formatted(input: &str) -> String {
+    let directory = tempfile::tempdir().unwrap();
+    let result = run(directory.path(), &[], input);
+    assert_eq!(run(directory.path(), &[], &result), result);
+    result
+}
+
+#[test]
+fn separates_ticket_and_guard() {
+    let result = formatted(
+        "fn store(){let ticket=Ticket{raffle_id:1,number:2};let result=claim(ticket);if result.is_err(){return;}notify();}",
+    );
+    assert_eq!(
+        result,
+        "fn store() {\n    let ticket = Ticket {\n        raffle_id: 1,\n        number:    2,\n    };\n\n    let result = claim(ticket);\n\n    if result.is_err() {\n        return;\n    }\n\n    notify();\n}\n"
+    );
+}
+
+#[test]
+fn keeps_else_and_separates_match_arms() {
+    let output = formatted(
+        "fn run(){if ready(){one();}else{two();}match mode{1=>fast(),_=>slow()}}",
+    );
+    assert!(output.contains("} else {"));
+    assert!(output.contains(
+        "}\n\n    match mode {\n        1 => fast(),\n\n        _ => slow()"
+    ));
+}
+
+#[test]
+fn methods_and_chains() {
+    let result = formatted(
+        "impl App {fn start(){client.find().send().read();}fn end(){let data=source.get().read();finish(data);}}",
+    );
+    assert!(result.contains(
+        "client\n            .find()\n            .send()\n            .read();"
+    ));
+    assert!(result.contains("}\n\n    fn end()"));
+    assert!(result.contains("source.get().read()"));
+}
+
+#[test]
+fn preserves_raw_strings_comments_and_skip() {
+    let source = r##"#[rustfmt::skip]
+fn skip(){let obj=Obj{value:4};do_it();}
+fn demo(){let label="café"; // keep
+let text=r#"match token {
+    data => data,
+
+    _ => "}",
+}"#;
+let dados=ação.um().dois().três();}
+"##;
+    let result = formatted(source);
+    assert!(result.contains("fn skip(){let obj=Obj{value:4};do_it();}"));
+    assert!(result.contains("// keep"));
+    assert!(result.contains("data => data,\n\n    _ =>"));
+    assert!(result.contains("ação\n        .um()"));
+}
+
+#[test]
+fn config_and_exclusions() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    run(root, &["init"], "");
+    let config = root.join("orfmt.json");
+    let starter = fs::read_to_string(&config).unwrap();
+    assert!(starter.contains("\"maxWidth\": 80"));
+    assert_eq!(invoke(root, &["init"], "").status.code(), Some(2));
+    assert_eq!(fs::read_to_string(&config).unwrap(), starter);
+    fs::write(
+        config,
+        r#"{"indentSize":2,"ignore":["generated/","*.generated.rs"]}"#,
+    )
+    .unwrap();
+    fs::create_dir(root.join("src")).unwrap();
+    fs::write(root.join("src/orfmt.json"), r#"{"maxWidth":40}"#).unwrap();
+    let result = run(
+        root,
+        &["--stdin-filepath", "src/demo.rs"],
+        "fn run(){save(first_name, last_name, contact_details);}",
+    );
+    assert!(result.contains("\n  save(\n    first_name,"), "{result}");
+
+    for name in ["generated/ignored.rs", "test.generated.rs"] {
+        assert_eq!(
+            run(root, &["--stdin-filepath", name], "invalid !"),
+            "invalid !"
+        );
+    }
+}
+
+#[test]
+fn check_write_and_invalid_input() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let file = root.join("main.rs");
+    fs::write(&file, "fn main(){}").unwrap();
+    fs::create_dir(root.join("target")).unwrap();
+    fs::write(root.join("target/bad.rs"), "fn (").unwrap();
+    let report = invoke(root, &["--check", "."], "");
+    assert_eq!(report.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&report.stdout).contains("main.rs"));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "fn main(){}");
+    run(root, &["-w", "."], "");
+    run(root, &["--check", "."], "");
+    fs::write(&file, "fn (").unwrap();
+    assert_eq!(invoke(root, &["-w", "main.rs"], "").status.code(), Some(2));
+    assert_eq!(fs::read_to_string(&file).unwrap(), "fn (");
+}
+
+#[test]
+fn invalid_options_do_not_write() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+
+    for config in [
+        r#"{"indentSize":3}"#,
+        r#"{"maxWidth":0}"#,
+        r#"{"unknown":true}"#,
+    ] {
+        fs::write(root.join("orfmt.json"), config).unwrap();
+        assert_eq!(invoke(root, &[], "").status.code(), Some(2));
+    }
+}
+
+#[test]
+fn parallel_output_is_ordered_and_ignores_generated_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    fs::write(root.join(".gitignore"), "generated.rs\n").unwrap();
+    fs::write(root.join("generated.rs"), "fn (").unwrap();
+    let mut expected = String::new();
+
+    for index in 0..7 {
+        let code = format!("fn item_{index}() {{}}\n");
+        fs::write(root.join(format!("{index}.rs")), &code).unwrap();
+        expected.push_str(&code);
+    }
+
+    assert_eq!(run(root, &["."], ""), expected);
+}
+
+#[test]
+fn keeps_crlf_and_ignores_macro_contents() {
+    let result = formatted(
+        "fn call() {\r\n    println!(\"{{}}\");\r\n    return;\r\n}\r\n",
+    );
+    assert!(result.contains("println!(\"{{}}\");\r\n\r\n    return;"));
+}

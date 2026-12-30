@@ -1,0 +1,113 @@
+# Opinionated Rust Formatter
+
+`orfmt` formats Rust source files. It runs the installed `rustfmt` on stdin,
+then uses the `syn` syntax tree to adjust whitespace and check the output.
+It is inspired by the rules of `ogofmt`.
+
+## Install locally
+
+Use a Rust toolchain with the 2024 edition and the rustfmt component.
+From this repository, run
+
+```sh
+rustup component add rustfmt
+cargo install --path . --locked
+orfmt --version
+```
+
+Add the installation directory to your PATH if needed. With rustup, Cargo
+normally installs commands into `~/.cargo/bin`.
+
+## Usage
+
+```sh
+orfmt init                 # Create orfmt.json without overwriting one
+orfmt src/main.rs          # Preview a file
+orfmt --check .            # List files that would change
+orfmt -w src tests         # Write changes in place
+orfmt < src/main.rs        # Format stdin
+orfmt --stdin-filepath src/main.rs < src/main.rs
+```
+
+With `--check`, exit code 0 means no changes, 1 means differences, and 2
+means an error. Directory scans process up to four files concurrently and
+print results in traversal order. Each changed file is replaced atomically.
+A failure can leave earlier files in a directory already formatted.
+
+## Project settings
+
+```json
+{
+  "maxWidth": 80,
+  "indentSize": 4,
+  "ignore": ["/database/migrations/", "generated/", "*.generated.rs"]
+}
+```
+
+The starter file has an empty ignore list. Set `indentSize` to 2 or 4.
+The target width is a soft limit. Long strings, identifiers and comments may
+exceed it. Nested configurations inherit width and indentation and add their
+own gitignore-style patterns. The search stops at the repository root.
+Directory walks also respect Git ignore files and skip hidden paths, target,
+vendor, node_modules and symlinks.
+
+## Formatting
+
+- Expand nonempty functions and methods and separate adjacent declarations.
+- Expand struct literals and align nearby fields using rustfmt.
+- Separate a multiline struct assignment from the next statement.
+- Separate control flow, explicit returns and match arms with blank lines.
+  Keep `else` attached and remove extra blank lines at block edges.
+- Remove blank lines between call arguments when no comment intervenes.
+- Split chains with at least three method calls before each method dot.
+  Calls in arguments are counted independently.
+
+```rust
+fn claim() {
+    let ticket = Ticket {
+        raffle_id: 1,
+        number:    2,
+    };
+
+    let result = reserve(ticket);
+
+    if result.is_err() {
+        return;
+    }
+
+    client
+        .tickets()
+        .refresh()
+        .send();
+}
+```
+
+The formatter expects complete Rust files. It reads the edition from Cargo
+metadata in the project directories and defaults to 2024. The installed
+rustfmt and local rustfmt.toml influence baseline formatting. Macros,
+strings and comments use rustfmt's handling. The spacing pass does not
+rewrite macro tokens. It checks syntax, not type correctness.
+Running `cargo fmt` after `orfmt` can undo these style choices.
+
+## VS Code
+
+The [extension](vscode/README.md) bundles the CLI for the build host.
+A local rustfmt installation is still required.
+
+## Development
+
+```sh
+cargo test --locked
+cargo clippy --all-targets --locked -- -D warnings
+cargo run --locked -- --check .
+cd vscode
+npm ci --ignore-scripts
+npm test
+npm run package -- --target darwin-arm64
+```
+
+Use the VS Code target matching the machine running the build.
+
+## License
+
+[MIT](LICENSE)
