@@ -850,7 +850,13 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         for pair in block.stmts.windows(2) {
-            if separate(&pair[0], true) || separate(&pair[1], false) {
+            let ends_imports = matches!(pair[0], Stmt::Item(Item::Use(_)))
+                && !matches!(pair[1], Stmt::Item(Item::Use(_)));
+
+            if ends_imports
+                || separate(&pair[0], true)
+                || separate(&pair[1], false)
+            {
                 self.gap(pair[0].span(), pair[1].span(), true);
             }
         }

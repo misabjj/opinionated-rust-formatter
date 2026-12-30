@@ -656,3 +656,19 @@ fn separates_chains_before_leading_comments() {
     let expected = source.replace(";\n    //", ";\n\n    //");
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn separates_local_imports_from_following_code() {
+    let source = r#"fn lookup() {
+    use crate::db::col;
+    use crate::models::organization::Organization;
+    let org = Organization::query().filter(
+        col("organizations.id").eq(col("p.organization_id"))
+            & Organization::deleted_at.is_null(),
+    );
+}
+"#;
+
+    let expected = source.replace("Organization;\n", "Organization;\n\n");
+    assert_eq!(formatted(source), expected);
+}
