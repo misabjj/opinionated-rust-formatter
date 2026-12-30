@@ -651,6 +651,26 @@ second"#
 }
 
 #[test]
+fn separates_standalone_chains_wrapped_by_rustfmt() {
+    let source = r#"fn configure() {
+    app.with_routing(|routing, config| {
+        let origin = config.app.url.clone();
+        routing
+            .web(move |route| routes::web::routes(route, &origin))
+            .health("/up");
+    });
+    let name = config.name.clone();
+    router.get(name).enable();
+}
+"#;
+
+    let expected = source
+        .replace("clone();\n        routing", "clone();\n\n        routing");
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
 fn separates_chains_before_leading_comments() {
     let source = r#"fn register() {
     schedule

@@ -110,6 +110,8 @@ vendor, node_modules and symlinks.
   Leave a blank line after the expanded assignment. Count only method calls
   in the chain, so `response.json().ok()?` splits and `Url::parse(input).ok()?`
   stays compact. Calls in arguments are counted independently.
+  Leave a blank line before a standalone chain of two or more methods
+  when a method starts on a new line.
 
 ```rust
 fn claim() {

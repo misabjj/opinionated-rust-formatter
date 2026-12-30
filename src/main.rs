@@ -59,6 +59,7 @@ fn run(arguments: Arguments) -> Result<bool> {
             arguments.paths.len() == 1 && !arguments.write && !arguments.check,
             "usage: orfmt init"
         );
+
         fs::File::create_new(config::CONFIG)
             .context("cannot create orfmt.json")?
             .write_all(config::STARTER.as_bytes())?;
@@ -199,6 +200,7 @@ fn replace(path: &Path, source: &str, output: &str) -> Result<()> {
 
     let mut temp = tempfile::NamedTempFile::new_in(directory)?;
     temp.write_all(output.as_bytes())?;
+
     temp.as_file()
         .set_permissions(fs::metadata(path)?.permissions())?;
     ensure!(

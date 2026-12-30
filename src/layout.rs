@@ -270,10 +270,10 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         return true;
     }
 
-    if after
-        && matches!(statement, Stmt::Local(_) | Stmt::Expr(Expr::Assign(_), _))
-        && fallible_chain(value).is_some()
-    {
+    let assignment =
+        matches!(statement, Stmt::Local(_) | Stmt::Expr(Expr::Assign(_), _));
+
+    if after && assignment && fallible_chain(value).is_some() {
         return true;
     }
 
@@ -322,7 +322,22 @@ fn separate(statement: &Stmt, after: bool) -> bool {
             call.args.iter().any(|arg| matches!(arg, Expr::Closure(_)))
         }
 
-        _ => split_chain(&methods(value)),
+        Expr::MethodCall(_) => {
+            let calls = methods(value);
+
+            split_chain(&calls)
+                || (!after
+                    && !assignment
+                    && calls.len() >= 2
+                    && calls
+                        .iter()
+                        .any(|call| {
+                            call.dot_token.span.start().line
+                                > call.receiver.span().end().line
+                        }))
+        }
+
+        _ => false,
     }
 }
 
