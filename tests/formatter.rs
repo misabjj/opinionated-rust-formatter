@@ -634,3 +634,25 @@ second"#
     );
     assert!(result.contains("first\nsecond"));
 }
+
+#[test]
+fn separates_chains_before_leading_comments() {
+    let source = r#"fn register() {
+    schedule
+        .job(crate::http::handlers::reader::personalize::PrepareEbooks)
+        .name("ebooks.personalize")
+        .every_minute()
+        .without_overlapping();
+    // Offset the full scan from the bounded five-minute provider checks.
+    schedule
+        .call(|| async { super::sync_pending().await?.ensure_success() })
+        .name("payments:sync-pending")
+        .hourly_at(1)
+        .on_one_runner()
+        .without_overlapping();
+}
+"#;
+
+    let expected = source.replace(";\n    //", ";\n\n    //");
+    assert_eq!(formatted(source), expected);
+}

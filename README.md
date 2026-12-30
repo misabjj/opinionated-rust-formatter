@@ -79,6 +79,8 @@ vendor, node_modules and symlinks.
   macro invocations, including nested calls.
 - Leave a blank line after `.await?;` before the next statement or result.
   Keep a space between closure parameters and the opening brace.
+- Place required blank lines before leading `//` comments so they stay
+  with the statement they describe.
 - Separate control flow, explicit returns and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.

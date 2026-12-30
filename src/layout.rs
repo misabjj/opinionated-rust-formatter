@@ -373,6 +373,16 @@ impl Layout<'_> {
         };
 
         if !space.trim().is_empty() {
+            if blank
+                && let Some((trailing, next)) = space.split_once('\n')
+                && (trailing.trim().is_empty()
+                    || trailing.trim_start().starts_with("//"))
+                && next.trim_start_matches([' ', '\t']).starts_with("//")
+            {
+                let line_start = start + trailing.len() + 1;
+                self.edits.insert(line_start, (line_start, "\n".to_owned()));
+            }
+
             return;
         }
 
@@ -581,6 +591,7 @@ impl Layout<'_> {
                 parens.span.close(),
                 &format!("\n{}", " ".repeat(base)),
             );
+
             // rustfmt may add a trailing comma only on the first pass.
             if let Some(comma) =
                 args
