@@ -86,6 +86,44 @@ fn methods(mut value: &Expr) -> Vec<Span> {
     }
 }
 
+fn awaited_create(
+    value: &Expr,
+) -> Option<(
+    &syn::ExprAwait,
+    &syn::Macro,
+    syn::ExprStruct,
+    syn::token::DotDot,
+)> {
+    let value = match value {
+        Expr::Try(attempt) => &*attempt.expr,
+
+        other => other,
+    };
+
+    let Expr::Await(wait) = value else {
+        return None;
+    };
+
+    let Expr::Macro(invocation) = &*wait.base else {
+        return None;
+    };
+
+    let name = invocation.mac.path.segments.last()?;
+
+    if name.ident != "create" {
+        return None;
+    }
+
+    let record = invocation.mac.parse_body::<syn::ExprStruct>().ok()?;
+    let defaults = record.dot2_token?;
+
+    if record.rest.is_some() || record.fields.is_empty() {
+        return None;
+    }
+
+    Some((wait, &invocation.mac, record, defaults))
+}
+
 fn separate(statement: &Stmt, after: bool) -> bool {
     let Some(value) = expression(statement) else {
         return false;
@@ -93,8 +131,9 @@ fn separate(statement: &Stmt, after: bool) -> bool {
 
     if after
         && let Stmt::Local(binding) = statement
-        && binding.let_token.span.start().line
+        && (binding.let_token.span.start().line
             < binding.semi_token.span.end().line
+            || awaited_create(value).is_some())
     {
         return true;
     }
@@ -123,6 +162,66 @@ fn separate(statement: &Stmt, after: bool) -> bool {
 }
 
 impl Layout<'_> {
+    fn whitespace(&mut self, left: Span, right: Span, replacement: &str) {
+        let start = left.byte_range().end;
+        let end = right.byte_range().start;
+
+        if self
+            .source
+            .get(start..end)
+            .is_some_and(|text| text.trim().is_empty())
+        {
+            self.edits.insert(start, (end, replacement.to_owned()));
+        }
+    }
+
+    fn create_binding(&mut self, binding: &syn::Local) {
+        let Some(init) = &binding.init else { return };
+        let Some((wait, invocation, record, defaults)) =
+            awaited_create(&init.expr)
+        else {
+            return;
+        };
+
+        let start = binding.let_token.span.byte_range().start;
+
+        let line = self.source[..start]
+            .rsplit('\n')
+            .next()
+            .unwrap_or_default();
+
+        let base = line.len() - line.trim_start().len();
+        let field_break = format!("\n{}", " ".repeat(base + self.indent));
+        let closing_break = format!("\n{}", " ".repeat(base));
+        let braces = record.brace_token.span;
+        let delimiter = invocation.delimiter.span();
+        self.whitespace(binding.pat.span(), init.eq_token.span, " ");
+        self.whitespace(init.eq_token.span, invocation.path.span(), " ");
+        self.whitespace(delimiter.open(), record.path.span(), "");
+        self.whitespace(record.path.span(), braces.open(), " ");
+        let mut previous = braces.open();
+
+        for pair in record.fields.pairs() {
+            let field = pair.value();
+            self.whitespace(previous, field.span(), &field_break);
+
+            if let Some(colon) = field.colon_token {
+                self.whitespace(field.member.span(), colon.span, "");
+                self.whitespace(colon.span, field.expr.span(), " ");
+            }
+
+            if let Some(comma) = pair.punct() {
+                self.whitespace(field.span(), comma.span(), "");
+                previous = comma.span();
+            }
+        }
+
+        self.whitespace(previous, defaults.span(), &field_break);
+        self.whitespace(defaults.span(), braces.close(), &closing_break);
+        self.whitespace(braces.close(), delimiter.close(), "");
+        self.whitespace(delimiter.close(), wait.dot_token.span, "");
+    }
+
     // Change only whitespace between syntax nodes. Never cross comments.
     fn gap(&mut self, left: Span, right: Span, blank: bool) {
         let start = left.byte_range().end;
@@ -196,6 +295,13 @@ impl Layout<'_> {
 }
 
 impl<'tree> Visit<'tree> for Layout<'_> {
+    fn visit_local(&mut self, binding: &'tree syn::Local) {
+        if !skipped(&binding.attrs) {
+            self.create_binding(binding);
+            visit::visit_local(self, binding);
+        }
+    }
+
     fn visit_file(&mut self, file: &'tree syn::File) {
         if skipped(&file.attrs) {
             return;
@@ -300,5 +406,31 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_expr(self, value);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::apply;
+
+    #[test]
+    fn expands_create_when_rustfmt_leaves_a_closure_compact() {
+        let input = r#"async fn store() {
+    let row=create!(Record{id:read(first, second),name, ..}).await?;
+    save(row);
+}"#;
+
+        let expected = r#"async fn store() {
+    let row = create!(Record {
+        id: read(first, second),
+        name,
+        ..
+    }).await?;
+
+    save(row);
+}"#;
+
+        assert_eq!(apply(input, 4).unwrap(), expected);
+        assert_eq!(apply(expected, 4).unwrap(), expected);
     }
 }

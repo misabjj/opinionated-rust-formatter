@@ -57,6 +57,8 @@ vendor, node_modules and symlinks.
 - Expand struct literals and align nearby fields using rustfmt.
 - Add a blank line after a multiline `let` binding or struct assignment.
   Consecutive short bindings stay together.
+- Expand awaited `create!(Model { ... , .. })` bindings. Put `..` on its own
+  line and keep `}).await?;` together.
 - Separate control flow, explicit returns and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.
@@ -86,8 +88,8 @@ fn claim() {
 The formatter expects complete Rust files. It reads the edition from Cargo
 metadata in the project directories and defaults to 2024. The installed
 rustfmt and local rustfmt.toml influence baseline formatting. Macros,
-strings and comments use rustfmt's handling. The spacing pass does not
-rewrite macro tokens. It checks syntax, not type correctness.
+strings and comments use rustfmt's handling. The spacing pass adjusts whitespace inside supported
+`create!` bindings without changing their tokens. It checks syntax, not type correctness.
 Running `cargo fmt` after `orfmt` can undo these style choices.
 
 ## VS Code

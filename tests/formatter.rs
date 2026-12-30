@@ -43,6 +43,49 @@ fn formatted(input: &str) -> String {
 }
 
 #[test]
+fn formats_awaited_create_inside_transaction() {
+    let input = r#"async fn store() {
+    let result = db::transaction(async |transaction| {
+        let row=create!(CommunityPost{id:post.clone(),creator_site_id:site.clone(),user_id:uid.to_string(),body:body.map(str::to_owned),..}).await?;
+        Ok(row)
+    }).await?;
+}"#;
+
+    let result = formatted(input);
+    assert!(
+        result.contains(
+            r#"        let row = create!(CommunityPost {
+            id: post.clone(),
+            creator_site_id: site.clone(),
+            user_id: uid.to_string(),
+            body: body.map(str::to_owned),
+            ..
+        }).await?;
+
+        Ok(row)"#
+        ),
+        "{result}"
+    );
+}
+
+#[test]
+fn keeps_comments_and_unrelated_macro_awaits() {
+    let input = r#"async fn store() {
+    let row = create!(Record {
+        id: read(first, second),
+        // Use the default fields.
+        ..
+    }).await?;
+    let unrelated = another!(Record { id: read(first, second), .. }).await?;
+}"#;
+
+    let result = formatted(input);
+    assert!(result.contains("// Use the default fields.\n        .."));
+    assert!(result.contains("}).await?;"));
+    assert!(result.contains("another!(Record"));
+}
+
+#[test]
 fn separates_multiline_bindings_only_after_the_initializer() {
     let expected = r#"fn apply() {
     let source = read();
