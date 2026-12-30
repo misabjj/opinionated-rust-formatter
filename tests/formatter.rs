@@ -441,9 +441,9 @@ fn separates_local_structs_before_their_attributes() {
     let account = &checkout.account;
     #[derive(db::FromRow)]
     struct CheckoutData {
-        secret:        String,
-        token:         String,
-        product_id:    String,
+        secret: String,
+        token: String,
+        product_id: String,
         customer_name: String,
     }
 }
@@ -727,5 +727,20 @@ fn separates_closure_calls_through_await_and_try() {
         .replace("});\n", "});\n\n")
         .replace(".await?;\n", ".await?;\n\n");
 
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn uses_one_space_before_local_struct_field_types() {
+    let source = r#"fn access() {
+    #[derive(db::FromRow)]
+    struct AccessWindow {
+        starts_at:            laravel::time::Timestamp,
+        access_duration_days: Option<i32>,
+    }
+}
+"#;
+
+    let expected = source.replace("starts_at:            ", "starts_at: ");
     assert_eq!(formatted(source), expected);
 }
