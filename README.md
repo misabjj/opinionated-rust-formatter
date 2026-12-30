@@ -106,6 +106,8 @@ vendor, node_modules and symlinks.
   when another statement precedes it.
 - Format Rust `match` expressions inside macro arguments, including nested
   groups. Space the arm arrows and leave a blank line between arms.
+- For multiline match guards with a block, keep `if` beside the pattern
+  when it fits. Put `=> {` on a new line aligned with the pattern.
 - Separate control flow, `return`, `continue` and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - When a long or multiline tuple is the only argument, keep the opening

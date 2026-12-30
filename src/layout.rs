@@ -313,10 +313,9 @@ fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
 
     loop {
         inner = match inner {
-            Expr::Try(attempt)
-                if (after || standalone_try)
-                    && matches!(*attempt.expr, Expr::Await(_)) =>
-            {
+            Expr::Try(attempt) if (after || standalone_try)
+                && matches!(*attempt.expr, Expr::Await(_))
+            => {
                 return true;
             }
 
@@ -720,6 +719,7 @@ impl Layout<'_> {
 
                 for arm in &expression.arms {
                     self.visit_pat(&arm.pat);
+                    self.align_guard(arm);
                 }
             }
         }
@@ -735,8 +735,8 @@ impl Layout<'_> {
                 TokenTree::Group(group) => self.macro_spacing(group.stream()),
 
                 TokenTree::Punct(bang)
-                    if previous_is_ident && bang.as_char() == '!' =>
-                {
+                    if previous_is_ident && bang.as_char() == '!'
+                => {
                     if let Some(TokenTree::Group(group)) = tokens.peek()
                         && group.delimiter() == Delimiter::Brace
                     {
@@ -836,17 +836,26 @@ impl Layout<'_> {
 
     // Shift only line-leading tokens, never the contents of multiline strings.
     fn indent_tokens(&mut self, tokens: TokenStream, offset: usize) {
+        self.shift_tokens(tokens, offset, self.indent as isize);
+    }
+
+    fn shift_tokens(
+        &mut self,
+        tokens: TokenStream,
+        offset: usize,
+        columns: isize,
+    ) {
         for token in tokens {
-            self.indent_token(token.span(), offset);
+            self.shift_token(token.span(), offset, columns);
 
             if let TokenTree::Group(group) = token {
-                self.indent_tokens(group.stream(), offset);
-                self.indent_token(group.span_close(), offset);
+                self.shift_tokens(group.stream(), offset, columns);
+                self.shift_token(group.span_close(), offset, columns);
             }
         }
     }
 
-    fn indent_token(&mut self, span: Span, offset: usize) {
+    fn shift_token(&mut self, span: Span, offset: usize, columns: isize) {
         let start = offset + span.byte_range().start;
 
         if span.start().line > 1
@@ -854,11 +863,19 @@ impl Layout<'_> {
                 .rsplit_once('\n')
                 .is_some_and(|(_, prefix)| prefix.trim().is_empty())
         {
-            self.edits
-                .entry(start)
-                .or_insert_with(|| (start, String::new()))
-                .1
-                .push_str(&" ".repeat(self.indent));
+            if columns < 0 {
+                let remove = columns.unsigned_abs();
+
+                if self.source[..start].ends_with(&" ".repeat(remove)) {
+                    self.edits.insert(start - remove, (start, String::new()));
+                }
+            } else {
+                self.edits
+                    .entry(start)
+                    .or_insert_with(|| (start, String::new()))
+                    .1
+                    .push_str(&" ".repeat(columns as usize));
+            }
         }
     }
 
@@ -1185,6 +1202,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         visit::visit_expr_match(self, expression);
     }
 
+    fn visit_arm(&mut self, arm: &'tree syn::Arm) {
+        visit::visit_arm(self, arm);
+        self.align_guard(arm);
+    }
+
     fn visit_expr(&mut self, value: &'tree Expr) {
         match value {
             Expr::Let(binding) => {
@@ -1203,9 +1225,8 @@ impl<'tree> Visit<'tree> for Layout<'_> {
                 self.inline_space(binary.op.span(), binary.right.span());
             }
 
-            Expr::Closure(closure)
-                if matches!(*closure.body, Expr::Block(_)) =>
-            {
+            Expr::Closure(closure) if matches!(*closure.body, Expr::Block(_))
+            => {
                 self.inline_space(closure.or2_token.span, closure.body.span());
             }
 

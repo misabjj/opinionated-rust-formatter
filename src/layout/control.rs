@@ -106,6 +106,74 @@ impl Layout<'_> {
         }
     }
 
+    pub(super) fn align_guard(&mut self, arm: &syn::Arm) {
+        let (Some((keyword, guard)), Expr::Block(block)) =
+            (&arm.guard, &*arm.body)
+        else {
+            return;
+        };
+
+        let pattern = arm.pat.span();
+        let condition = guard.span();
+        let keyword = keyword.span;
+        let separate_line = pattern.end().line != keyword.start().line;
+
+        if !separate_line && !self.is_multiline(condition) {
+            return;
+        }
+
+        let arrow = arm.fat_arrow_token.span();
+        let base = self.line_indent(pattern);
+        let arrow_break = format!("\n{}", " ".repeat(base));
+        self.whitespace(condition, arrow, &arrow_break);
+        self.whitespace(arrow, block.block.brace_token.span.open(), " ");
+
+        if !separate_line {
+            return;
+        }
+
+        let start = keyword.byte_range().start;
+        let end = condition.byte_range().end;
+        let header = &self.source[start..end];
+
+        let first_break = self
+            .edits
+            .range(start..end)
+            .find(|(_, (_, text))| text.contains('\n'))
+            .map_or(end, |(&position, _)| position);
+
+        let first_line = self.source[start..first_break]
+            .lines()
+            .next()
+            .unwrap_or_default();
+
+        if pattern.end().column + 1 + first_line.chars().count() > self.width
+            || !self.source[pattern.byte_range().end..start]
+                .trim()
+                .is_empty()
+        {
+            return;
+        }
+
+        self.whitespace(pattern, keyword, " ");
+        let remove = self.line_indent(keyword).saturating_sub(base);
+
+        if remove > 0
+            && let Ok(tokens) = header.parse()
+        {
+            // Chain wrapping can add line breaks before the guard moves up.
+            let padding = " ".repeat(remove);
+
+            for (_, (_, text)) in self.edits.range_mut(start..end) {
+                if text.contains('\n') && text.ends_with(&padding) {
+                    text.truncate(text.len() - remove);
+                }
+            }
+
+            self.shift_tokens(tokens, start, -(remove as isize));
+        }
+    }
+
     pub(super) fn match_arms(&mut self, expression: &syn::ExprMatch) {
         let braces = expression.brace_token.span;
         // An enclosing arm or JSON field can move this match to a new line.

@@ -170,6 +170,116 @@ fn separates_ticket_and_guard() {
 }
 
 #[test]
+fn aligns_multiline_match_guards_with_their_patterns() {
+    let source = r#"fn check() {
+    match result {
+        Err(error)
+            if error
+                .downcast_ref::<db::DatabaseError>()
+                .is_some_and(
+                    |database_error| database_error.is_unique_violation(),
+                ) =>
+        {
+            invalid!(
+                subdomain => laravel::lang::get!(
+                    "This subdomain is already taken."
+                )
+            )
+        }
+
+        Err(error) => return Err(error),
+
+        Ok(_) => {}
+    }
+}
+"#;
+
+    let expected = r#"fn check() {
+    match result {
+        Err(error) if error
+            .downcast_ref::<db::DatabaseError>()
+            .is_some_and(
+                |database_error| database_error.is_unique_violation(),
+            )
+        => {
+            invalid!(
+                subdomain => laravel::lang::get!(
+                    "This subdomain is already taken."
+                )
+            )
+        }
+
+        Err(error) => return Err(error),
+
+        Ok(_) => {}
+    }
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn aligns_guards_expanded_by_chain_formatting_and_keeps_short_guards_inline() {
+    let source = r#"fn handle() {
+    match state {
+        Some(entry) if entry.owner().name().is_empty() => {
+            reject();
+        }
+
+        Some(entry) if entry.ready() => {
+            accept();
+        }
+
+        _ => {}
+    }
+}
+"#;
+
+    let expected = source.replace(
+        "entry.owner().name().is_empty() =>",
+        "entry\n            .owner()\n            .name()\n            .is_empty()\n        =>",
+    );
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn keeps_guard_comments_and_multiline_string_contents() {
+    let source = r##"fn inspect() {
+    match input {
+        Some(record)
+            if record.text().contains(
+                r#"two lines
+                preserve these spaces"#,
+            ) && record.check_all_registered_users() =>
+        {
+            ready();
+        }
+
+        Some(record) // Keep this note.
+            if record.check_all_registered_users() && record.key.is_active() =>
+        {
+            handle();
+        }
+
+        _ => {}
+    }
+}
+"##;
+
+    let output = formatted(source);
+    assert!(
+        output.contains("two lines\n                preserve these spaces")
+    );
+    assert!(
+        output
+            .contains("Some(record) // Keep this note.\n            if record")
+    );
+    assert_eq!(output.matches("\n        => {").count(), 2);
+}
+
+#[test]
 fn keeps_else_and_separates_match_arms() {
     let output = formatted(
         "fn run(){if ready(){one();}else{two();}match mode{1=>fast(),_=>slow()}}",
