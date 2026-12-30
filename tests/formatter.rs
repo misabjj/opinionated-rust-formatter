@@ -546,3 +546,25 @@ fn expands_chains_with_json_closures_inside_json_fields() {
 
     assert_eq!(formatted(&compact), expected);
 }
+
+#[test]
+fn separates_expanded_json_assignments_from_previous_statements() {
+    let source = r#"fn checkout() {
+    let receipt = &checkout.return_url;
+    payload["back_urls"] = json!({
+        "success": format!("{receipt}?checkout=success"),
+        "pending": format!("{receipt}?checkout=pending"),
+        "failure": format!("{receipt}?checkout=cancelled"),
+    });
+    payload["active"] = json!(true);
+    payload["extra"] = json!({});
+}
+"#;
+
+    let expected = source.replace("return_url;\n", "return_url;\n\n");
+    assert_eq!(formatted(source), expected);
+    let compact =
+        formatted(r#"fn save(){prepare();payload["data"]=json!({"id":id});}"#);
+
+    assert!(compact.contains("prepare();\n\n    payload"));
+}

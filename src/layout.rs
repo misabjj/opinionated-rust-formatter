@@ -215,6 +215,12 @@ fn separate(statement: &Stmt, after: bool) -> bool {
 
         Expr::Try(attempt) => after && matches!(*attempt.expr, Expr::Await(_)),
 
+        Expr::Macro(invocation) => {
+            !after
+                && matches!(statement, Stmt::Expr(Expr::Assign(_), _))
+                && json_container(&invocation.mac).is_some()
+        }
+
         Expr::Return(_) => !after,
 
         Expr::Struct(literal) => {
