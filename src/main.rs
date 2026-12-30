@@ -210,6 +210,26 @@ fn format_source(
     path: &Path,
     options: &config::Options,
 ) -> Result<String> {
+    let mut output = format_pass(source, path, options)?;
+
+    // Shorter lines can let rustfmt finish a previously skipped block.
+    if layout::wrap(&mut output, options.width, options.indent)? {
+        output = format_pass(&output, path, options)?;
+        layout::wrap(&mut output, options.width, options.indent)?;
+    }
+
+    if source.contains("\r\n") {
+        return Ok(output.replace("\r\n", "\n").replace('\n', "\r\n"));
+    }
+
+    Ok(output)
+}
+
+fn format_pass(
+    source: &str,
+    path: &Path,
+    options: &config::Options,
+) -> Result<String> {
     let settings = format!(
         "max_width={},tab_spaces={},hard_tabs=false,struct_lit_width=0,struct_field_align_threshold=40",
         options.width, options.indent
@@ -251,11 +271,5 @@ fn format_source(
     );
     written?;
     let formatted = String::from_utf8(result.stdout)?;
-    let output = layout::apply(&formatted, options.indent)?;
-
-    if source.contains("\r\n") {
-        return Ok(output.replace("\r\n", "\n").replace('\n', "\r\n"));
-    }
-
-    Ok(output)
+    layout::apply(&formatted, options.indent)
 }

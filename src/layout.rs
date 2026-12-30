@@ -1,3 +1,4 @@
+mod width;
 use anyhow::{Context, Result};
 use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, HashSet};
@@ -6,36 +7,46 @@ use syn::{
     spanned::Spanned,
     visit::{self, Visit},
 };
+pub use width::wrap;
 
 pub fn apply(source: &str, indent: usize) -> Result<String> {
     let file =
         syn::parse_file(source).context("could not parse rustfmt output")?;
 
-    let mut layout = Layout {
-        source,
-        indent,
-        edits: BTreeMap::new(),
-        chains: HashSet::new(),
-        wrapped_objects: HashSet::new(),
-    };
-
+    let mut layout = Layout::new(source, indent);
     layout.visit_file(&file);
-    let mut output = String::with_capacity(source.len());
-    let mut cursor = 0;
+    Ok(layout.render())
+}
 
-    for (start, (end, replacement)) in layout.edits {
-        if start < cursor {
-            continue;
+impl Layout<'_> {
+    fn new(source: &str, indent: usize) -> Layout<'_> {
+        Layout {
+            source,
+            indent,
+            edits: BTreeMap::new(),
+            chains: HashSet::new(),
+            wrapped_objects: HashSet::new(),
         }
-
-        output.push_str(&source[cursor..start]);
-        output.push_str(&replacement);
-        cursor = end;
     }
 
-    output.push_str(&source[cursor..]);
-    syn::parse_file(&output).context("formatted output failed syntax check")?;
-    Ok(output)
+    fn render(self) -> String {
+        let source = self.source;
+        let mut output = String::with_capacity(source.len());
+        let mut cursor = 0;
+
+        for (start, (end, replacement)) in self.edits {
+            if start < cursor {
+                continue;
+            }
+
+            output.push_str(&source[cursor..start]);
+            output.push_str(&replacement);
+            cursor = end;
+        }
+
+        output.push_str(&source[cursor..]);
+        output
+    }
 }
 
 struct Layout<'source> {
@@ -105,7 +116,10 @@ fn has_json_fields(group: &Group) -> bool {
     let mut tokens = group.stream().into_iter();
     group.delimiter() == Delimiter::Brace
         && matches!(tokens.next(), Some(TokenTree::Literal(_)))
-        && matches!(tokens.next(), Some(TokenTree::Punct(colon)) if colon.as_char() == ':')
+        && matches!(
+            tokens.next(),
+            Some(TokenTree::Punct(colon)) if colon.as_char() == ':'
+        )
 }
 
 fn awaited_create(
@@ -323,7 +337,10 @@ impl Layout<'_> {
 
         for (index, token) in tokens.iter().enumerate() {
             let starts_field = index == 0
-                || matches!(&tokens[index - 1], TokenTree::Punct(comma) if comma.as_char() == ',');
+                || matches!(
+                    &tokens[index - 1],
+                    TokenTree::Punct(comma) if comma.as_char() == ','
+                );
 
             if starts_field
                 && let [
@@ -364,7 +381,10 @@ impl Layout<'_> {
 
                 TokenTree::Punct(comma) if comma.as_char() == ',' => {
                     if let Some(next) = tokens.peek()
-                        && !matches!(next, TokenTree::Punct(mark) if mark.as_char() == '>')
+                        && !matches!(
+                            next,
+                            TokenTree::Punct(mark) if mark.as_char() == '>'
+                        )
                     {
                         self.inline_space(comma.span(), next.span());
                     }

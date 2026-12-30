@@ -343,3 +343,54 @@ fn expands_nested_json_in_a_transaction_result() {
 
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn wraps_macro_calls_at_the_configured_width() {
+    let directory = tempfile::tempdir().unwrap();
+    let root = directory.path();
+    let source = r#"fn check() {
+    invalid!(attachment_ids=>crate::http::locale::validation_message(&user,"attachment_unavailable"));
+}"#;
+
+    let default = run(root, &[], source);
+    assert!(default.lines().all(|line| line.len() <= 80), "{default}");
+    assert_eq!(default, run(root, &[], &default));
+
+    fs::write(root.join("orfmt.json"), r#"{"maxWidth":120}"#).unwrap();
+    let wide = run(root, &[], source);
+    assert!(
+        wide.contains(r#"validation_message(&user, "attachment_unavailable")"#)
+    );
+    assert!(wide.lines().any(|line| line.len() > 80));
+
+    fs::write(root.join("orfmt.json"), r#"{"maxWidth":48,"indentSize":2}"#)
+        .unwrap();
+    let narrow = run(
+        root,
+        &[],
+        r#"fn send(){custom!(key=>lookup(first_argument,second_argument,third_argument));}"#,
+    );
+
+    assert!(narrow.lines().all(|line| line.len() <= 48), "{narrow}");
+    assert_eq!(narrow, run(root, &[], &narrow));
+}
+
+#[test]
+fn wraps_long_json_values_without_splitting_literals() {
+    let source = r#"fn send() {
+    files.push(json!({"url": format!("/communities/{}/media/{}", community_identifier, attachment_identifier)}));
+}"#;
+
+    let result = formatted(source);
+    assert!(result.lines().all(|line| line.len() <= 80), "{result}");
+    assert!(result.contains(r#""/communities/{}/media/{}""#));
+}
+
+#[test]
+fn leaves_skipped_long_calls_alone() {
+    let source = r#"#[rustfmt::skip]
+fn skip(){custom!(first_argument,second_argument,third_argument,fourth_argument,fifth_argument);}
+"#;
+
+    assert_eq!(formatted(source), source);
+}

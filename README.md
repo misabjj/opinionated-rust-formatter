@@ -45,6 +45,8 @@ A failure can leave earlier files in a directory already formatted.
 ```
 
 The starter file has an empty ignore list. Set `indentSize` to 2 or 4.
+`maxWidth` defaults to 80 columns. After rustfmt, orfmt wraps long calls,
+macro arguments and binary expressions using the configured indentation.
 The target width is a soft limit. Long strings, identifiers and comments may
 exceed it. Nested configurations inherit width and indentation and add their
 own gitignore-style patterns. The search stops at the repository root.
