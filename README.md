@@ -80,7 +80,8 @@ vendor, node_modules and symlinks.
 - Put one space after inline argument commas in functions, methods and
   macro invocations, including nested calls.
 - Separate function calls that take closures even when followed by `.await` or `?`.
-- Leave a blank line after `.await?;` before the next statement or result.
+- Leave a blank line after `.await?;` and before standalone `.await?;` calls.
+  Keep short consecutive `let` bindings together when the last one awaits a result.
   Keep a space between closure parameters and the opening brace.
 - Place required blank lines before leading `//` comments so they stay
   with the statement they describe.

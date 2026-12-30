@@ -234,12 +234,14 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         return true;
     }
 
+    let standalone_try = matches!(statement, Stmt::Expr(Expr::Try(_), Some(_)));
     let mut inner = value;
 
     loop {
         inner = match inner {
             Expr::Try(attempt)
-                if after && matches!(*attempt.expr, Expr::Await(_)) =>
+                if (after || standalone_try)
+                    && matches!(*attempt.expr, Expr::Await(_)) =>
             {
                 return true;
             }

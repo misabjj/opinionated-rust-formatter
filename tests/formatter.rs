@@ -744,3 +744,31 @@ fn uses_one_space_before_local_struct_field_types() {
     let expected = source.replace("starts_at:            ", "starts_at: ");
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn separates_standalone_fallible_awaits_from_bindings() {
+    let source = r#"async fn refund() {
+    let product = path.product;
+    let order = path.related.or_abort(404)?;
+    access::authorize(&user, &product).await?;
+}
+
+async fn publish() {
+    let topic = config.topic;
+    let message = encode(topic)?;
+    // Send the prepared message.
+    queue.send(message).await?;
+}
+
+async fn fetch() {
+    let key = config.key;
+    let entry = cache.get(key).await?;
+}
+"#;
+
+    let expected = source
+        .replace("404)?;\n", "404)?;\n\n")
+        .replace("encode(topic)?;\n", "encode(topic)?;\n\n");
+
+    assert_eq!(formatted(source), expected);
+}
