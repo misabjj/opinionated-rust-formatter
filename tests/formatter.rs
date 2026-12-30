@@ -686,3 +686,25 @@ fn separates_local_imports_before_their_leading_comment() {
     let expected = source.replace("prefix();\n", "prefix();\n\n");
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn separates_continue_from_preceding_statements() {
+    let source = r#"fn process() {
+    for result in results {
+        match result {
+            Err(error) if !cancel => {
+                failure = Some(error);
+                continue;
+            }
+
+            _ => {
+                continue;
+            }
+        }
+    }
+}
+"#;
+
+    let expected = source.replace("Some(error);\n", "Some(error);\n\n");
+    assert_eq!(formatted(source), expected);
+}

@@ -83,7 +83,7 @@ vendor, node_modules and symlinks.
   Keep a space between closure parameters and the opening brace.
 - Place required blank lines before leading `//` comments so they stay
   with the statement they describe.
-- Separate control flow, explicit returns and match arms with blank lines.
+- Separate control flow, `return`, `continue` and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.
 - Split chains with at least three method calls before each method dot.

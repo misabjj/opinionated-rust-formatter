@@ -239,7 +239,7 @@ fn separate(statement: &Stmt, after: bool) -> bool {
                 && json_container(&invocation.mac).is_some()
         }
 
-        Expr::Return(_) => !after,
+        Expr::Return(_) | Expr::Continue(_) => !after,
 
         Expr::Struct(literal) => {
             after && literal.span().start().line != literal.span().end().line
