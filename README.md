@@ -55,7 +55,8 @@ vendor, node_modules and symlinks.
 
 - Expand nonempty functions and methods and separate adjacent declarations.
 - Expand struct literals and align nearby fields using rustfmt.
-- Separate a multiline struct assignment from the next statement.
+- Add a blank line after a multiline `let` binding or struct assignment.
+  Consecutive short bindings stay together.
 - Separate control flow, explicit returns and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.

@@ -43,10 +43,41 @@ fn formatted(input: &str) -> String {
 }
 
 #[test]
+fn separates_multiline_bindings_only_after_the_initializer() {
+    let expected = r#"fn apply() {
+    let source = read();
+    let file =
+        syn::parse_file(source).context("could not parse rustfmt output")?;
+
+    let mut layout = Layout {
+        source,
+        indent,
+        edits: BTreeMap::new(),
+        chains: HashSet::new(),
+    };
+
+    layout.visit_file(&file);
+}
+"#;
+
+    let input = expected.replace("\n\n", "\n");
+    assert_eq!(formatted(&input), expected);
+}
+
+#[test]
+fn keeps_short_bindings_together() {
+    let source =
+        "fn run() {\n    let first = read()?;\n    let second = read()?;\n}\n";
+
+    assert_eq!(formatted(source), source);
+}
+
+#[test]
 fn separates_ticket_and_guard() {
     let result = formatted(
         "fn store(){let ticket=Ticket{raffle_id:1,number:2};let result=claim(ticket);if result.is_err(){return;}notify();}",
     );
+
     assert_eq!(
         result,
         "fn store() {\n    let ticket = Ticket {\n        raffle_id: 1,\n        number:    2,\n    };\n\n    let result = claim(ticket);\n\n    if result.is_err() {\n        return;\n    }\n\n    notify();\n}\n"
@@ -58,6 +89,7 @@ fn keeps_else_and_separates_match_arms() {
     let output = formatted(
         "fn run(){if ready(){one();}else{two();}match mode{1=>fast(),_=>slow()}}",
     );
+
     assert!(output.contains("} else {"));
     assert!(output.contains(
         "}\n\n    match mode {\n        1 => fast(),\n\n        _ => slow()"
@@ -69,6 +101,7 @@ fn methods_and_chains() {
     let result = formatted(
         "impl App {fn start(){client.find().send().read();}fn end(){let data=source.get().read();finish(data);}}",
     );
+
     assert!(result.contains(
         "client\n            .find()\n            .send()\n            .read();"
     ));
@@ -88,6 +121,7 @@ let text=r#"match token {
 }"#;
 let dados=ação.um().dois().três();}
 "##;
+
     let result = formatted(source);
     assert!(result.contains("fn skip(){let obj=Obj{value:4};do_it();}"));
     assert!(result.contains("// keep"));
@@ -117,6 +151,7 @@ fn config_and_exclusions() {
         &["--stdin-filepath", "src/demo.rs"],
         "fn run(){save(first_name, last_name, contact_details);}",
     );
+
     assert!(result.contains("\n  save(\n    first_name,"), "{result}");
 
     for name in ["generated/ignored.rs", "test.generated.rs"] {
@@ -183,5 +218,6 @@ fn keeps_crlf_and_ignores_macro_contents() {
     let result = formatted(
         "fn call() {\r\n    println!(\"{{}}\");\r\n    return;\r\n}\r\n",
     );
+
     assert!(result.contains("println!(\"{{}}\");\r\n\r\n    return;"));
 }

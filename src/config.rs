@@ -94,6 +94,7 @@ pub fn resolve(path: &Path) -> Result<Option<Options>> {
             let cargo: toml::Table =
                 toml::from_str(&fs::read_to_string(&manifest)?)
                     .with_context(|| manifest.display().to_string())?;
+
             let workspace = cargo
                 .get("workspace")
                 .and_then(|value| value.get("package"));

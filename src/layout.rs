@@ -10,6 +10,7 @@ use syn::{
 pub fn apply(source: &str, indent: usize) -> Result<String> {
     let file =
         syn::parse_file(source).context("could not parse rustfmt output")?;
+
     let mut layout = Layout {
         source,
         indent,
@@ -90,6 +91,14 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         return false;
     };
 
+    if after
+        && let Stmt::Local(binding) = statement
+        && binding.let_token.span.start().line
+            < binding.semi_token.span.end().line
+    {
+        return true;
+    }
+
     match value {
         Expr::If(_)
         | Expr::ForLoop(_)
@@ -167,6 +176,7 @@ impl Layout<'_> {
                 .rsplit('\n')
                 .next()
                 .unwrap_or_default();
+
         let base = line.len() - line.trim_start().len();
         let indent = " ".repeat(base + self.indent);
 

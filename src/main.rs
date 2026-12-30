@@ -76,6 +76,7 @@ fn run(arguments: Arguments) -> Result<bool> {
                 .stdin_filepath
                 .unwrap_or_else(|| PathBuf::from("stdin.rs")),
         )?;
+
         let source = io::read_to_string(io::stdin())?;
 
         let output = match config::resolve(&path)? {
@@ -93,6 +94,7 @@ fn run(arguments: Arguments) -> Result<bool> {
     let workers = std::thread::available_parallelism()
         .map_or(1, usize::from)
         .min(4);
+
     let mut pending = Vec::with_capacity(workers);
 
     for root in &arguments.paths {
@@ -146,6 +148,7 @@ fn prepare(path: &Path) -> Result<Option<(String, String)>> {
     let Some(options) = config::resolve(&absolute)? else {
         return Ok(None);
     };
+
     let source = fs::read_to_string(path)?;
     let output = format_source(&source, &absolute, &options)?;
     Ok(Some((source, output)))
