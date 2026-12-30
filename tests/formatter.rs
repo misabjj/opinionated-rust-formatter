@@ -432,3 +432,23 @@ fn uses_a_single_space_before_field_types() {
         source.replace("body:           ", "body: ")
     );
 }
+
+#[test]
+fn separates_local_structs_before_their_attributes() {
+    let source = r#"fn checkout() {
+    let seller_mode = test_seller();
+    let attempt = &checkout.attempt_id;
+    let account = &checkout.account;
+    #[derive(db::FromRow)]
+    struct CheckoutData {
+        secret:        String,
+        token:         String,
+        product_id:    String,
+        customer_name: String,
+    }
+}
+"#;
+
+    let expected = source.replace("account;\n", "account;\n\n");
+    assert_eq!(formatted(source), expected);
+}

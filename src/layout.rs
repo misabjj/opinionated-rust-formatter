@@ -162,7 +162,7 @@ fn awaited_create(
 
 fn separate(statement: &Stmt, after: bool) -> bool {
     let Some(value) = expression(statement) else {
-        return false;
+        return !after && matches!(statement, Stmt::Item(Item::Struct(_)));
     };
 
     if after
@@ -609,6 +609,19 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_item_trait(self, item);
+    }
+
+    fn visit_stmt(&mut self, statement: &'tree Stmt) {
+        // Keep rustfmt's field alignment for block-local structs.
+        if let Stmt::Item(Item::Struct(item)) = statement {
+            if !skipped(&item.attrs) {
+                visit::visit_item_struct(self, item);
+            }
+
+            return;
+        }
+
+        visit::visit_stmt(self, statement);
     }
 
     fn visit_block(&mut self, block: &'tree syn::Block) {

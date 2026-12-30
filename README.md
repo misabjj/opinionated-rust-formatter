@@ -56,7 +56,9 @@ vendor, node_modules and symlinks.
 ## Formatting
 
 - Expand nonempty functions and methods and separate adjacent declarations.
-- Use one space between the colon and type in struct declarations.
+- Use one space before field types in module-level structs. Keep rustfmt's
+  alignment for local structs and insert a blank line before their attributes
+  when they follow another statement.
 - Expand struct literals and align nearby fields using rustfmt.
 - Use one space on each side of `=` in `let` bindings, preserving line breaks
   and comments around the initializer.
