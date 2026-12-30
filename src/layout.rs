@@ -1,5 +1,5 @@
 use anyhow::{Context, Result};
-use proc_macro2::Span;
+use proc_macro2::{Spacing, Span, TokenTree};
 use std::collections::{BTreeMap, HashSet};
 use syn::{
     Attribute, Expr, ImplItem, Item, Stmt, TraitItem,
@@ -133,6 +133,10 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         && let Stmt::Local(binding) = statement
         && (binding.let_token.span.start().line
             < binding.semi_token.span.end().line
+            || binding
+                .init
+                .as_ref()
+                .is_some_and(|init| init.diverge.is_some())
             || awaited_create(value).is_some())
     {
         return true;
@@ -175,26 +179,13 @@ impl Layout<'_> {
         }
     }
 
-    fn format_binding(&mut self, binding: &syn::Local) {
-        let Some(init) = &binding.init else { return };
-        let pattern = binding.pat.span();
-        let equals = init.eq_token.span;
-        let value = init.expr.span();
-
-        if pattern.end().line == equals.start().line {
-            self.whitespace(pattern, equals, " ");
+    fn inline_space(&mut self, left: Span, right: Span) {
+        if left.end().line == right.start().line {
+            self.whitespace(left, right, " ");
         }
+    }
 
-        if equals.end().line == value.start().line {
-            self.whitespace(equals, value, " ");
-        }
-
-        let Some((wait, invocation, record, defaults)) =
-            awaited_create(&init.expr)
-        else {
-            return;
-        };
-
+    fn binding_breaks(&self, binding: &syn::Local) -> (String, String) {
         let start = binding.let_token.span.byte_range().start;
 
         let line = self.source[..start]
@@ -203,8 +194,45 @@ impl Layout<'_> {
             .unwrap_or_default();
 
         let base = line.len() - line.trim_start().len();
-        let field_break = format!("\n{}", " ".repeat(base + self.indent));
-        let closing_break = format!("\n{}", " ".repeat(base));
+        (
+            format!("\n{}", " ".repeat(base + self.indent)),
+            format!("\n{}", " ".repeat(base)),
+        )
+    }
+
+    fn format_binding(&mut self, binding: &syn::Local) {
+        let Some(init) = &binding.init else {
+            return
+        };
+
+        self.inline_space(binding.pat.span(), init.eq_token.span);
+        self.inline_space(init.eq_token.span, init.expr.span());
+
+        if let Some((keyword, branch)) = &init.diverge
+            && let Expr::Block(fallback) = &**branch
+        {
+            let block = &fallback.block;
+            let braces = block.brace_token.span;
+            self.inline_space(init.expr.span(), keyword.span);
+            self.whitespace(keyword.span, braces.open(), " ");
+            self.whitespace(braces.close(), binding.semi_token.span, "");
+
+            if let (Some(first), Some(last)) =
+                (block.stmts.first(), block.stmts.last())
+            {
+                let (body_break, closing_break) = self.binding_breaks(binding);
+                self.whitespace(braces.open(), first.span(), &body_break);
+                self.whitespace(last.span(), braces.close(), &closing_break);
+            }
+        }
+
+        let Some((wait, invocation, record, defaults)) =
+            awaited_create(&init.expr)
+        else {
+            return;
+        };
+
+        let (field_break, closing_break) = self.binding_breaks(binding);
         let braces = record.brace_token.span;
         let delimiter = invocation.delimiter.span();
         self.whitespace(delimiter.open(), record.path.span(), "");
@@ -305,6 +333,38 @@ impl Layout<'_> {
 }
 
 impl<'tree> Visit<'tree> for Layout<'_> {
+    fn visit_macro(&mut self, invocation: &'tree syn::Macro) {
+        if !invocation
+            .path
+            .segments
+            .last()
+            .is_some_and(|name| name.ident == "invalid")
+        {
+            return;
+        }
+
+        let tokens: Vec<_> = invocation.tokens
+            .clone()
+            .into_iter()
+            .collect();
+
+        for window in tokens.windows(4) {
+            if let [
+                key,
+                TokenTree::Punct(equal),
+                TokenTree::Punct(arrow),
+                value,
+            ] = window
+                && equal.as_char() == '='
+                && equal.spacing() == Spacing::Joint
+                && arrow.as_char() == '>'
+            {
+                self.inline_space(key.span(), equal.span());
+                self.inline_space(arrow.span(), value.span());
+            }
+        }
+    }
+
     fn visit_local(&mut self, binding: &'tree syn::Local) {
         if !skipped(&binding.attrs) {
             self.format_binding(binding);
@@ -422,6 +482,55 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 #[cfg(test)]
 mod tests {
     use super::apply;
+
+    #[test]
+    fn expands_compact_let_else_inside_a_transaction() {
+        let input = r#"async fn store() {
+    db::transaction(async |transaction| {
+        for item in items {
+            let Some(row) = row else{invalid!(attachment_ids=>crate::http::locale::validation_message(&user,"attachment_unavailable"));};
+            save(row);
+        }
+    }).await?;
+}"#;
+
+        let expected = r#"async fn store() {
+    db::transaction(async |transaction| {
+        for item in items {
+            let Some(row) = row else {
+                invalid!(attachment_ids => crate::http::locale::validation_message(&user,"attachment_unavailable"));
+            };
+
+            save(row);
+        }
+    }).await?;
+}"#;
+
+        assert_eq!(apply(input, 4).unwrap(), expected);
+        assert_eq!(apply(expected, 4).unwrap(), expected);
+    }
+
+    #[test]
+    fn only_spaces_top_level_validation_arrows() {
+        let input = r#"fn check() {
+  invalid!(body=>message("a=>b"), name  =>nested!(key=>value));
+  invalid!(field /* keep */ => "error");
+  other!(field=>message);
+  let Some(value) = data else{return;};
+}"#;
+
+        let expected = r#"fn check() {
+  invalid!(body => message("a=>b"), name => nested!(key=>value));
+  invalid!(field /* keep */ => "error");
+  other!(field=>message);
+  let Some(value) = data else {
+    return;
+  };
+}"#;
+
+        assert_eq!(apply(input, 2).unwrap(), expected);
+        assert_eq!(apply(expected, 2).unwrap(), expected);
+    }
 
     #[test]
     fn spaces_bindings_in_compact_closures() {
