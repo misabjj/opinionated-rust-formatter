@@ -83,10 +83,19 @@ impl Wrapper<'_> {
                 if (align || self.layout.edits.len() > before)
                     && previous.end().line != token.span().start().line
                 {
+                    let breaks = if previous.end().line + 1
+                        < token.span().start().line
+                    {
+                        "\n\n"
+                    } else {
+                        "\n"
+                    };
+
+                    let indent = " ".repeat(base + self.layout.indent);
                     self.layout.whitespace(
                         previous,
                         token.span(),
-                        &format!("\n{}", " ".repeat(base + self.layout.indent)),
+                        &format!("{breaks}{indent}"),
                     );
                 } else {
                     self.split(

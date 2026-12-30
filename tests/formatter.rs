@@ -938,3 +938,113 @@ fn keeps_short_tuples_and_singletons_compact() {
 
     assert_eq!(formatted(source), source);
 }
+
+#[test]
+fn separates_match_arms_inside_macro_fields() {
+    let source = r#"async fn shared() {
+    Ok(props! {
+        notifications => match user.as_ref() {
+            Some(user)=>handlers::notifications::inbox(user).await?,
+            None=>serde_json::Value::Null
+        },
+        label => "Some(user)=>value"
+    })
+}
+"#;
+
+    let expected = r#"async fn shared() {
+    Ok(props! {
+        notifications => match user.as_ref() {
+            Some(user) => handlers::notifications::inbox(user).await?,
+
+            None => serde_json::Value::Null
+        },
+        label => "Some(user)=>value"
+    })
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn formats_matches_in_nested_macro_groups_without_rewriting_custom_arrows() {
+    let source = r#"fn show() {
+    panel! {
+        first=>widget!(match mode{1|2=>small,_=>large}),
+        second=>match state {
+            Some(entry) if ready=>entry,
+            // No current entry.
+            _=>fallback
+        }
+    }
+}
+"#;
+
+    let expected = r#"fn show() {
+    panel! {
+        first=>widget!(match mode {
+            1 | 2 => small,
+
+            _ => large
+        }),
+        second=>match state {
+            Some(entry) if ready => entry,
+
+            // No current entry.
+            _ => fallback
+        }
+    }
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn indents_compact_nested_matches_relative_to_the_expanded_arm() {
+    let source = r#"fn show() {
+    panel! {
+        payload => match item{Some(entry)=>match entry.kind{1=>small,_=>large},None=>empty}
+    }
+}
+"#;
+
+    let expected = r#"fn show() {
+    panel! {
+        payload => match item {
+            Some(entry) => match entry.kind {
+                1 => small,
+
+                _ => large
+            },
+
+            None => empty
+        }
+    }
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn preserves_match_arm_spacing_when_aligning_json_fields() {
+    let source = r#"fn show() {
+    let body = json!({"status":match code{1=>true,_=>false}});
+}
+"#;
+
+    let expected = r#"fn show() {
+    let body = json!({
+        "status": match code {
+            1 => true,
+
+            _ => false
+        }
+    });
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}

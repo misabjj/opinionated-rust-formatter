@@ -91,6 +91,8 @@ vendor, node_modules and symlinks.
   match arrows and pattern alternatives, including those in `matches!`.
 - Leave a blank line before a block’s final expression without a semicolon
   when another statement precedes it.
+- Format Rust `match` expressions inside macro arguments, including nested
+  groups. Space the arm arrows and leave a blank line between arms.
 - Separate control flow, `return`, `continue` and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - When a long or multiline tuple is the only argument, keep the opening

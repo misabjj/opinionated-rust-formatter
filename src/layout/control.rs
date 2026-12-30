@@ -1,6 +1,25 @@
 use super::Layout;
 use syn::{Expr, spanned::Spanned};
 
+pub(super) fn macro_matches(
+    input: syn::parse::ParseStream<'_>,
+) -> syn::Result<Vec<syn::ExprMatch>> {
+    let mut expressions = Vec::new();
+
+    while !input.is_empty() {
+        // The surrounding macro syntax need not be a valid Rust expression.
+        if input.peek(syn::Token![match])
+            && let Ok(expression) = input.fork().parse::<syn::ExprMatch>()
+        {
+            expressions.push(expression);
+        }
+
+        input.parse::<proc_macro2::TokenTree>()?;
+    }
+
+    Ok(expressions)
+}
+
 pub(super) fn matches_pattern(
     input: syn::parse::ParseStream<'_>,
 ) -> syn::Result<syn::Pat> {
@@ -88,7 +107,25 @@ impl Layout<'_> {
 
     pub(super) fn match_arms(&mut self, expression: &syn::ExprMatch) {
         let braces = expression.brace_token.span;
-        let (body, closing) = self.indented_breaks(expression.match_token.span);
+        // An enclosing arm or JSON field can move this match to a new line.
+        let keyword = expression.match_token.span;
+        let start = keyword.byte_range().start;
+        let line_start = self.source[..start]
+            .rfind('\n')
+            .map_or(0, |index| index + 1);
+
+        let base = self
+            .edits
+            .range(..start)
+            .rev()
+            .take_while(|(_, (end, _))| *end >= line_start)
+            .find_map(|(_, (_, text))| {
+                text.rsplit_once('\n').map(|(_, indent)| indent.len())
+            })
+            .unwrap_or_else(|| self.line_indent(keyword));
+
+        let body = format!("\n{}", " ".repeat(base + self.indent));
+        let closing = format!("\n{}", " ".repeat(base));
         self.inline_space(expression.expr.span(), braces.open());
         let mut previous = braces.open();
 

@@ -6,6 +6,7 @@ use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, HashSet};
 use syn::{
     Attribute, Expr, ImplItem, Item, Stmt, TraitItem,
+    parse::Parser,
     spanned::Spanned,
     visit::{self, Visit},
 };
@@ -615,6 +616,26 @@ impl Layout<'_> {
     }
 
     fn macro_spacing(&mut self, tokens: TokenStream) {
+        if tokens
+            .clone()
+            .into_iter()
+            .any(|token| {
+                matches!(
+                    token,
+                    TokenTree::Ident(name) if name == "match"
+                )
+            }) && let Ok(expressions) =
+            control::macro_matches.parse2(tokens.clone())
+        {
+            for expression in expressions {
+                self.match_arms(&expression);
+
+                for arm in &expression.arms {
+                    self.visit_pat(&arm.pat);
+                }
+            }
+        }
+
         let mut tokens = tokens.into_iter().peekable();
 
         let mut previous_is_ident = false;
