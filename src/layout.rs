@@ -250,7 +250,7 @@ fn awaited_create(
     Some((wait, &invocation.mac, record, defaults))
 }
 
-fn separate(statement: &Stmt, after: bool) -> bool {
+fn separate(layout: &Layout<'_>, statement: &Stmt, after: bool) -> bool {
     let Some(value) = expression(statement) else {
         return !after && matches!(statement, Stmt::Item(Item::Struct(_)));
     };
@@ -300,6 +300,15 @@ fn separate(statement: &Stmt, after: bool) -> bool {
 
             _ => break,
         };
+    }
+
+    if after
+        && matches!(statement, Stmt::Expr(_, Some(_)))
+        && !reassignment
+        && matches!(inner, Expr::Call(_) | Expr::MethodCall(_))
+        && layout.is_multiline(value.span())
+    {
+        return true;
     }
 
     match inner {
@@ -353,6 +362,14 @@ fn separate(statement: &Stmt, after: bool) -> bool {
 }
 
 impl Layout<'_> {
+    fn is_multiline(&self, span: Span) -> bool {
+        span.start().line != span.end().line
+            || self
+                .edits
+                .range(span.byte_range())
+                .any(|(_, (_, text))| text.contains('\n'))
+    }
+
     fn whitespace(&mut self, left: Span, right: Span, replacement: &str) {
         let start = left.byte_range().end;
         let end = right.byte_range().start;
@@ -636,6 +653,7 @@ impl Layout<'_> {
                     closure.span(),
                     &format!("\n{}", " ".repeat(closure_indent)),
                 );
+
                 self.whitespace(closure.or2_token.span, body.span(), " ");
                 self.json_entries(&container, closure_indent);
                 self.whitespace(
@@ -643,6 +661,7 @@ impl Layout<'_> {
                     call.paren_token.span.close(),
                     &method_break,
                 );
+
                 expanded = true;
             }
         }
@@ -749,6 +768,7 @@ impl Layout<'_> {
                 argument.span(),
                 &format!("\n{}", " ".repeat(indent)),
             );
+
             self.whitespace(
                 args.span(),
                 parens.span.close(),
@@ -770,6 +790,7 @@ impl Layout<'_> {
                 MacroArgument::Json(object) => {
                     self.wrapped_objects
                         .insert(object.span_open().byte_range().start);
+
                     self.json_entries(&object, indent);
                 }
 
@@ -1064,6 +1085,9 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             self.gap(last.span(), block.brace_token.span.close(), false);
         }
 
+        // Nested arguments can turn a short call into a multiline statement.
+        visit::visit_block(self, block);
+
         for (index, pair) in block.stmts.windows(2).enumerate() {
             let ends_with_value = index + 2 == block.stmts.len()
                 && matches!(pair[1], Stmt::Expr(_, None));
@@ -1075,14 +1099,12 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 
             if ends_with_value
                 || previous_is_import != next_is_import
-                || separate(&pair[0], true)
-                || separate(&pair[1], false)
+                || separate(self, &pair[0], true)
+                || separate(self, &pair[1], false)
             {
                 self.gap(pair[0].span(), pair[1].span(), true);
             }
         }
-
-        visit::visit_block(self, block);
     }
 
     fn visit_pat(&mut self, pattern: &'tree syn::Pat) {

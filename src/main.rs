@@ -63,6 +63,7 @@ fn run(arguments: Arguments) -> Result<bool> {
         fs::File::create_new(config::CONFIG)
             .context("cannot create orfmt.json")?
             .write_all(config::STARTER.as_bytes())?;
+
         println!("Created orfmt.json");
 
         return Ok(false);
@@ -203,6 +204,7 @@ fn replace(path: &Path, source: &str, output: &str) -> Result<()> {
 
     temp.as_file()
         .set_permissions(fs::metadata(path)?.permissions())?;
+
     ensure!(
         !path.is_symlink() && fs::read_to_string(path)? == source,
         "file changed: {}",

@@ -189,6 +189,7 @@ fn config_and_exclusions() {
         r#"{"indentSize":2,"ignore":["generated/","*.generated.rs"]}"#,
     )
     .unwrap();
+
     fs::create_dir(root.join("src")).unwrap();
     fs::write(root.join("src/orfmt.json"), r#"{"maxWidth":40}"#).unwrap();
     let result = run(
@@ -306,6 +307,7 @@ fn preserves_json_values_and_trailing_commas() {
             "url": "a,b:c",
         })
     );
+
     let empty = json!({});
 }
 "#;
@@ -367,6 +369,7 @@ fn wraps_macro_calls_at_the_configured_width() {
 
     fs::write(root.join("orfmt.json"), r#"{"maxWidth":48,"indentSize":2}"#)
         .unwrap();
+
     let narrow = run(
         root,
         &[],
@@ -619,6 +622,7 @@ fn spaces_braced_macros_without_changing_sql() {
 "#;
 
     let expected = source
+        .replace(");\n    custom!", ");\n\n    custom!")
         .replace("!{", "! {")
         .replace("status:status", "status: status")
         .replace("payment_method:method", "payment_method: method")
@@ -681,6 +685,45 @@ second"#
 }
 
 #[test]
+fn separates_multiline_method_calls_from_following_short_calls() {
+    let source = r#"fn configure() {
+    Application::configure()
+        .with_errors(|errors, _| {
+            errors.dont_flash(
+                ["access_token", "api_key", "client_secret", "webhook_secret"]
+            );
+            errors.respond(crate::http::locale::error_response);
+            errors.report(log_error);
+        })
+        .build();
+}
+"#;
+
+    let output = formatted(source);
+    assert!(output.contains(
+        ");
+
+            errors.respond(crate::http::locale::error_response);
+            errors.report(log_error);"
+    ));
+}
+
+#[test]
+fn separates_calls_expanded_by_the_formatter_before_leading_comments() {
+    let source = r#"fn send() {
+    deliver(json!({"id": key}));
+    // Keep this with the next call.
+    finish();
+}
+"#;
+
+    let output = formatted(source);
+    assert!(output.contains(
+        "    );\n\n    // Keep this with the next call.\n    finish();"
+    ));
+}
+
+#[test]
 fn separates_standalone_methods_with_multiline_closures() {
     let source = r#"fn configure() {
     middleware.replace(laravel::cookie::EncryptCookies::except([
@@ -724,7 +767,8 @@ fn separates_standalone_chains_wrapped_by_rustfmt() {
 "#;
 
     let expected = source
-        .replace("clone();\n        routing", "clone();\n\n        routing");
+        .replace("clone();\n        routing", "clone();\n\n        routing")
+        .replace("});\n    let name", "});\n\n    let name");
 
     assert_eq!(formatted(source), expected);
 }

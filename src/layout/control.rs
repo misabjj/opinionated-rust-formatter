@@ -63,6 +63,7 @@ impl Layout<'_> {
                 " "
             },
         );
+
         self.branch_body(&branch.then_branch, &body, &closing);
 
         if let Some((otherwise, alternative)) = &branch.else_branch {
