@@ -312,8 +312,8 @@ impl Layout<'_> {
         indent + extra
     }
 
-    fn binding_breaks(&self, binding: &syn::Local) -> (String, String) {
-        let base = self.line_indent(binding.let_token.span);
+    fn indented_breaks(&self, anchor: Span) -> (String, String) {
+        let base = self.line_indent(anchor);
         (
             format!("\n{}", " ".repeat(base + self.indent)),
             format!("\n{}", " ".repeat(base)),
@@ -340,7 +340,23 @@ impl Layout<'_> {
             if let (Some(first), Some(last)) =
                 (block.stmts.first(), block.stmts.last())
             {
-                let (body_break, closing_break) = self.binding_breaks(binding);
+                let (body_break, closing_break) =
+                    self.indented_breaks(keyword.span);
+
+                if first.span().start().line > keyword.span.end().line
+                    && self.line_indent(first.span())
+                        == self.line_indent(keyword.span)
+                {
+                    let start = first.span().byte_range().start;
+                    let end = last.span().byte_range().end;
+
+                    if let Ok(tokens) =
+                        self.source[start..end].parse::<TokenStream>()
+                    {
+                        self.indent_tokens(tokens, start);
+                    }
+                }
+
                 self.whitespace(braces.open(), first.span(), &body_break);
                 self.whitespace(last.span(), braces.close(), &closing_break);
             }
@@ -352,7 +368,9 @@ impl Layout<'_> {
             return;
         };
 
-        let (field_break, closing_break) = self.binding_breaks(binding);
+        let (field_break, closing_break) =
+            self.indented_breaks(binding.let_token.span);
+
         let braces = record.brace_token.span;
         let delimiter = invocation.delimiter.span();
         self.whitespace(delimiter.open(), record.path.span(), "");
@@ -408,7 +426,9 @@ impl Layout<'_> {
 
         let prefix = if blank { "\n\n" } else { "\n" };
 
-        self.edits.insert(start, (end, format!("{prefix}{indent}")));
+        self.edits
+            .entry(start)
+            .or_insert_with(|| (end, format!("{prefix}{indent}")));
     }
 
     fn json_entries(&mut self, object: &Group, base: usize) {
@@ -902,6 +922,35 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 #[cfg(test)]
 mod tests {
     use super::apply;
+
+    #[test]
+    fn aligns_let_else_with_the_last_method_in_a_chain() {
+        let input = r#"async fn settle() {
+    transaction(async |transaction| {
+        if enabled {
+            let Some(row) = settlement(order, attempt, provider, sum, account)
+                .filter(db::raw!("upper(product_orders.currency)='BRL'")
+                    & (col("a.external_checkout_id").eq(session)
+                    | (col("a.external_payment_id").eq(session)
+                    & (col("a.provider").eq("efi_bank")
+                        | (col("a.provider").eq("asaas")
+                            & col("a.external_checkout_id").is_null()))))
+                )
+                .first::<Settlement>().await? else {
+                return Ok(false)
+            };
+        }
+    });
+}"#;
+
+        let expected = input.replace(
+            "                return Ok(false)\n            };",
+            "                    return Ok(false)\n                };",
+        );
+
+        assert_eq!(apply(input, 4).unwrap(), expected);
+        assert_eq!(apply(&expected, 4).unwrap(), expected);
+    }
 
     #[test]
     fn expands_compact_let_else_inside_a_transaction() {

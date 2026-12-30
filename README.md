@@ -73,8 +73,9 @@ vendor, node_modules and symlinks.
   Put the macro on its own line when it is the only call argument.
 - Expand awaited `create!(Model { ... , .. })` bindings. Put `..` on its own
   line and keep `}).await?;` together.
-- Expand nonempty `let ... else` blocks and put spaces around top-level
-  `=>` arrows in `invalid!` calls.
+- Align the closing brace of a `let ... else` block with the line containing
+  `else` and indent the body one level deeper.
+- Put spaces around top-level `=>` arrows in `invalid!` calls.
 - Put one space before the opening brace in macro calls like `db::values! { ... }`.
 - Put one space after inline argument commas in functions, methods and
   macro invocations, including nested calls.
