@@ -19,3 +19,17 @@ Run **Opinionated Rust Formatter: Initialize Configuration** to create
 `orfmt.json`. Set `maxWidth` (default 80), `indentSize` (2 or 4), and
 `ignore` (gitignore-style patterns). Save the configuration to apply it on
 your next format. Ignored documents receive no edits.
+
+```json
+{
+  "maxWidth": 80,
+  "indentSize": 4,
+  "ignore": ["/database/migrations/", "generated/"]
+}
+```
+
+The formatter separates control flow, wraps call chains, aligns multiline
+conditions and expands nested JSON. Use the same settings in CI with
+`orfmt --check .`.
+
+[Formatting rules and standalone CLI](https://github.com/misabjj/opinionated-rust-formatter)

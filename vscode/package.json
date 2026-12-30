@@ -3,14 +3,17 @@
   "displayName": "Opinionated Rust Formatter",
   "description": "Format Rust with rustfmt, aligned struct literals, spaced control flow and multiline method chains.",
   "publisher": "misabjj",
-  "version": "0.1.46",
+  "version": "0.1.47",
   "license": "MIT",
+  "keywords": ["rust", "rustfmt", "orfmt", "format"],
+  "repository": { "type": "git", "url": "https://github.com/misabjj/opinionated-rust-formatter.git", "directory": "vscode" },
+  "bugs": { "url": "https://github.com/misabjj/opinionated-rust-formatter/issues" },
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Formatters"],
   "activationEvents": ["onLanguage:rust"],
   "extensionKind": ["workspace"],
   "main": "./extension.js",
-  "files": ["README.md", "LICENSE", "extension.js", "orfmt.schema.json", "bin/orfmt*"],
+  "files": ["README.md", "LICENSE", "CHANGELOG.md", "extension.js", "orfmt.schema.json", "bin/orfmt*"],
   "capabilities": {
     "virtualWorkspaces": false,
     "untrustedWorkspaces": { "supported": false }
@@ -26,7 +29,7 @@
   "scripts": {
     "build": "node build.cjs",
     "test": "npm run build && node --test extension.test.js",
-    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies"
+    "package": "npm run build && vsce package --no-dependencies"
   },
   "devDependencies": { "@vscode/vsce": "4.1.1" }
 }

@@ -1,20 +1,45 @@
-# Opinionated Rust Formatter
+# opinionated-rust-formatter
 
-`orfmt` formats Rust source files. It runs the installed `rustfmt` on stdin,
-then uses the `syn` syntax tree to adjust whitespace and check the output.
-It is inspired by the rules of `ogofmt`.
+`orfmt` formats Rust in the terminal and VS Code. It runs `rustfmt`, applies
+syntax-aware layout rules and checks that the result parses.
 
-## Install locally
+[Install the VS Code extension][marketplace] · [Install the CLI](#cli-installation) · [Configure a project](#project-settings) · [All rules](#formatting)
 
-Use a Rust toolchain with the 2024 edition and the rustfmt component.
-From this repository, run
+[marketplace]: https://marketplace.visualstudio.com/items?itemName=misabjj.opinionated-rust-formatter
+
+## What the formatter handles
+
+| Rust code | Default formatting |
+| --- | --- |
+| Long lines | Wraps calls, macro arguments and expressions where possible at 80 columns. |
+| Indentation | Uses four spaces by default. Choose two or four in the project settings. |
+| Conditions | Aligns multiline logical operators and separates control flow from nearby statements. |
+| Method chains | Splits longer chains before each dot and aligns `.await`. |
+| Structs | Expands literals, aligns values and keeps one space before field types. |
+| Macros | Formats nested JSON, record fields and match expressions. |
+| Bindings | Separates multiline bindings, reassignments and `let ... else` blocks. |
+
+## VS Code
+
+Install [Opinionated Rust Formatter][marketplace] and run `rustup component add rustfmt`.
+Open a Rust file in a trusted workspace. Select **Format Document With…** →
+**Configure Default Formatter…** → **Opinionated Rust Formatter**.
+
+The extension bundles the CLI. Run **Opinionated Rust Formatter: Initialize Configuration**
+to create `orfmt.json`. See [format on save](vscode/README.md) or download a
+[platform-specific VSIX](https://github.com/misabjj/opinionated-rust-formatter/releases/latest).
+
+## CLI installation
+
+With Rust 2024 support and Cargo installed, run
 
 ```sh
 rustup component add rustfmt
-cargo install --path . --locked
+cargo install --locked --git https://github.com/misabjj/opinionated-rust-formatter.git
 orfmt --version
 ```
 
+For a local checkout, run `cargo install --path . --locked`.
 Add the installation directory to your PATH if needed. With rustup, Cargo
 normally installs commands into `~/.cargo/bin`.
 
@@ -35,6 +60,8 @@ print results in traversal order. Each changed file is replaced atomically.
 A failure can leave earlier files in a directory already formatted.
 
 ## Project settings
+
+Run `orfmt init` in your project root, then edit `orfmt.json`.
 
 ```json
 {
@@ -161,11 +188,6 @@ rustfmt and local rustfmt.toml influence baseline formatting. Macros,
 strings and comments use rustfmt's handling. The spacing pass adjusts whitespace inside supported
 `create!` bindings and `invalid!` calls without changing their tokens. It checks syntax, not type correctness.
 Running `cargo fmt` after `orfmt` can undo these style choices.
-
-## VS Code
-
-The [extension](vscode/README.md) bundles the CLI for the build host.
-A local rustfmt installation is still required.
 
 ## Development
 

@@ -1,0 +1,10 @@
+# Changelog
+
+## 0.1.47
+
+First public release of the Rust CLI and VS Code extension.
+
+- Format Rust with rustfmt and syntax-aware rules for chains, control flow, structs and macros.
+- Create project settings with `orfmt init` or the VS Code command.
+- Set line width, indentation and ignore patterns in `orfmt.json`.
+- Check formatting without writing files using `orfmt --check .`.
