@@ -271,5 +271,5 @@ fn format_pass(
     );
     written?;
     let formatted = String::from_utf8(result.stdout)?;
-    layout::apply(&formatted, options.indent)
+    layout::apply_with_width(&formatted, options.indent, options.width)
 }

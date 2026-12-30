@@ -86,6 +86,8 @@ vendor, node_modules and symlinks.
   with the statement they describe.
 - Space the `=` in `if let` and `while let` conditions. Put the opening brace
   on its own line aligned with `if` when the condition spans multiple lines.
+- Expand compact `if`, `else` and `match` bodies. Space binary operators,
+  match arrows and pattern alternatives, including those in `matches!`.
 - Separate control flow, `return`, `continue` and match arms with blank lines.
   Keep `else` attached and remove extra blank lines at block edges.
 - Remove blank lines between call arguments when no comment intervenes.

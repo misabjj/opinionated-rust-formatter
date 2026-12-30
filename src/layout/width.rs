@@ -27,8 +27,7 @@ pub fn wrap(source: &mut String, width: usize, indent: usize) -> Result<bool> {
         }
 
         let mut wrapper = Wrapper {
-            layout: Layout::new(source, indent),
-            width,
+            layout: Layout::new(source, indent, width),
             lines,
         };
 
@@ -45,7 +44,6 @@ pub fn wrap(source: &mut String, width: usize, indent: usize) -> Result<bool> {
 
 struct Wrapper<'source> {
     layout: Layout<'source>,
-    width: usize,
     lines: Vec<bool>,
 }
 
@@ -129,7 +127,7 @@ impl Wrapper<'_> {
                     && group.delimiter() == proc_macro2::Delimiter::Parenthesis
                     && group.span_open().start().line
                         == group.span_close().end().line
-                    && group.span_close().end().column <= self.width
+                    && group.span_close().end().column <= self.layout.width
                     && group
                         .stream()
                         .into_iter()

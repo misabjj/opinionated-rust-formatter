@@ -1,3 +1,4 @@
+mod control;
 mod width;
 use anyhow::{Context, Result};
 use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
@@ -9,20 +10,30 @@ use syn::{
 };
 pub use width::wrap;
 
-pub fn apply(source: &str, indent: usize) -> Result<String> {
+#[cfg(test)]
+fn apply(source: &str, indent: usize) -> Result<String> {
+    apply_with_width(source, indent, 80)
+}
+
+pub fn apply_with_width(
+    source: &str,
+    indent: usize,
+    width: usize,
+) -> Result<String> {
     let file =
         syn::parse_file(source).context("could not parse rustfmt output")?;
 
-    let mut layout = Layout::new(source, indent);
+    let mut layout = Layout::new(source, indent, width);
     layout.visit_file(&file);
     Ok(layout.render())
 }
 
 impl Layout<'_> {
-    fn new(source: &str, indent: usize) -> Layout<'_> {
+    fn new(source: &str, indent: usize, width: usize) -> Layout<'_> {
         Layout {
             source,
             indent,
+            width,
             edits: BTreeMap::new(),
             chains: HashSet::new(),
             wrapped_objects: HashSet::new(),
@@ -52,6 +63,7 @@ impl Layout<'_> {
 struct Layout<'source> {
     source: &'source str,
     indent: usize,
+    width: usize,
     edits: BTreeMap<usize, (usize, String)>,
     chains: HashSet<usize>,
     wrapped_objects: HashSet<usize>,
@@ -424,7 +436,11 @@ impl Layout<'_> {
             return;
         };
 
-        let prefix = if blank { "\n\n" } else { "\n" };
+        let prefix = if blank {
+            "\n\n"
+        } else {
+            "\n"
+        };
 
         self.edits
             .entry(start)
@@ -745,6 +761,17 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 
         self.macro_spacing(invocation.tokens.clone());
 
+        if invocation
+            .path
+            .segments
+            .last()
+            .is_some_and(|name| name.ident == "matches")
+            && let Ok(pattern) =
+                invocation.parse_body_with(control::matches_pattern)
+        {
+            self.visit_pat(&pattern);
+        }
+
         if !invocation
             .path
             .segments
@@ -890,11 +917,21 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         visit::visit_block(self, block);
     }
 
-    fn visit_expr_match(&mut self, expression: &'tree syn::ExprMatch) {
-        for pair in expression.arms.windows(2) {
-            self.gap(pair[0].span(), pair[1].span(), true);
+    fn visit_pat_or(&mut self, pattern: &'tree syn::PatOr) {
+        for (pair, next) in
+            pattern.cases.pairs().zip(pattern.cases.iter().skip(1))
+        {
+            if let Some(pipe) = pair.punct() {
+                self.inline_space(pair.value().span(), pipe.span());
+                self.inline_space(pipe.span(), next.span());
+            }
         }
 
+        visit::visit_pat_or(self, pattern);
+    }
+
+    fn visit_expr_match(&mut self, expression: &'tree syn::ExprMatch) {
+        self.match_arms(expression);
         visit::visit_expr_match(self, expression);
     }
 
@@ -905,16 +942,11 @@ impl<'tree> Visit<'tree> for Layout<'_> {
                 self.inline_space(binding.eq_token.span, binding.expr.span());
             }
 
-            Expr::If(branch)
-                if branch.if_token.span.start().line
-                    < branch.cond.span().end().line =>
-            {
-                let base = self.line_indent(branch.if_token.span);
-                self.whitespace(
-                    branch.cond.span(),
-                    branch.then_branch.brace_token.span.open(),
-                    &format!("\n{}", " ".repeat(base)),
-                );
+            Expr::If(branch) => self.conditional(branch),
+
+            Expr::Binary(binary) => {
+                self.inline_space(binary.left.span(), binary.op.span());
+                self.inline_space(binary.op.span(), binary.right.span());
             }
 
             Expr::Closure(closure)
