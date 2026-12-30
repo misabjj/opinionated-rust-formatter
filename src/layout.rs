@@ -222,7 +222,25 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         return true;
     }
 
-    match value {
+    let mut inner = value;
+
+    loop {
+        inner = match inner {
+            Expr::Try(attempt)
+                if after && matches!(*attempt.expr, Expr::Await(_)) =>
+            {
+                return true;
+            }
+
+            Expr::Try(attempt) => &attempt.expr,
+
+            Expr::Await(wait) => &wait.base,
+
+            _ => break,
+        };
+    }
+
+    match inner {
         Expr::If(_)
         | Expr::ForLoop(_)
         | Expr::Loop(_)
@@ -230,8 +248,6 @@ fn separate(statement: &Stmt, after: bool) -> bool {
         | Expr::Match(_)
         | Expr::Block(_)
         | Expr::Closure(_) => true,
-
-        Expr::Try(attempt) => after && matches!(*attempt.expr, Expr::Await(_)),
 
         Expr::Macro(invocation) => {
             !after

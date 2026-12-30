@@ -708,3 +708,24 @@ fn separates_continue_from_preceding_statements() {
     let expected = source.replace("Some(error);\n", "Some(error);\n\n");
     assert_eq!(formatted(source), expected);
 }
+
+#[test]
+fn separates_closure_calls_through_await_and_try() {
+    let source = r#"async fn process() {
+    for outcome in outcomes {
+        if let Some(outcome) = outcome {
+            let paid = matches!(outcome, Outcome::Paid { .. });
+            db::transaction(async |tx| settle(tx, &payment, outcome).await)
+                .await?;
+            notify(paid);
+        }
+    }
+}
+"#;
+
+    let expected = source
+        .replace("});\n", "});\n\n")
+        .replace(".await?;\n", ".await?;\n\n");
+
+    assert_eq!(formatted(source), expected);
+}
