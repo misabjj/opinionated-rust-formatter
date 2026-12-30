@@ -60,6 +60,8 @@ vendor, node_modules and symlinks.
   with a blank line. Keep leading comments with the imports.
 - Use one space before field types in all struct declarations. Insert a blank
   line before a local struct and its attributes after another statement.
+- Expand multiline struct patterns and patterns with three or more entries.
+  Keep renamed fields and `..` intact, then separate the binding from the next statement.
 - Expand struct literals and align nearby fields using rustfmt.
 - Use one space on each side of `=` in `let` bindings, preserving line breaks
   and comments around the initializer.
@@ -75,6 +77,9 @@ vendor, node_modules and symlinks.
   line and keep `}).await?;` together.
 - Align the closing brace of a `let ... else` block with the line containing
   `else` and indent the body one level deeper.
+- In brace-delimited macros with named fields, put one space after `:` and
+  around `=>`. Expand nested `json!` objects and keep shorthand entries.
+  Put a multiline record macro on its own line when it is the only argument.
 - Put spaces around top-level `=>` arrows in `invalid!` calls.
 - Put one space before the opening brace in macro calls like `db::values! { ... }`.
 - Put one space after inline argument commas in functions, methods and

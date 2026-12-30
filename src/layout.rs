@@ -1,7 +1,10 @@
 mod control;
+mod fields;
+mod patterns;
 mod tuples;
 mod width;
 use anyhow::{Context, Result};
+use fields::{Fields, MacroArgument};
 use proc_macro2::{Delimiter, Group, Spacing, Span, TokenStream, TokenTree};
 use std::collections::{BTreeMap, HashSet};
 use syn::{
@@ -17,18 +20,29 @@ fn apply(source: &str, indent: usize) -> Result<String> {
     apply_with_width(source, indent, 80)
 }
 
-pub fn apply_with_width(
+#[cfg(test)]
+fn apply_with_width(
     source: &str,
     indent: usize,
     width: usize,
 ) -> Result<String> {
+    format_layout(source, indent, width).map(|(output, _)| output)
+}
+
+pub fn format_layout(
+    source: &str,
+    indent: usize,
+    width: usize,
+) -> Result<(String, bool)> {
     let file =
         syn::parse_file(source).context("could not parse rustfmt output")?;
 
     let mut layout = Layout::new(source, indent, width);
     layout.visit_file(&file);
 
-    Ok(layout.render())
+    let expanded = layout.expanded_fields;
+
+    Ok((layout.render(), expanded))
 }
 
 impl Layout<'_> {
@@ -40,6 +54,7 @@ impl Layout<'_> {
             edits: BTreeMap::new(),
             chains: HashSet::new(),
             wrapped_objects: HashSet::new(),
+            expanded_fields: false,
         }
     }
 
@@ -71,6 +86,7 @@ struct Layout<'source> {
     edits: BTreeMap<usize, (usize, String)>,
     chains: HashSet<usize>,
     wrapped_objects: HashSet<usize>,
+    expanded_fields: bool,
 }
 
 fn skipped(attributes: &[Attribute]) -> bool {
@@ -248,6 +264,7 @@ fn separate(statement: &Stmt, after: bool) -> bool {
                 .init
                 .as_ref()
                 .is_some_and(|init| init.diverge.is_some())
+            || patterns::expands(&binding.pat)
             || awaited_create(value).is_some())
     {
         return true;
@@ -653,6 +670,15 @@ impl Layout<'_> {
                         && group.delimiter() == Delimiter::Brace
                     {
                         self.inline_space(bang.span(), group.span_open());
+
+                        if let Some(fields) =
+                            Fields::parse(group.delim_span(), group.stream())
+                        {
+                            self.macro_fields(
+                                fields,
+                                self.line_indent(bang.span()),
+                            );
+                        }
                     }
                 }
 
@@ -687,7 +713,8 @@ impl Layout<'_> {
 
         if args.len() == 1
             && let Some(Expr::Macro(argument)) = args.first()
-            && let Some(object) = json_container(&argument.mac)
+            && let Some(container) =
+                MacroArgument::expanded(&argument.mac, self.width)
         {
             let base = self.line_indent(parens.span.open());
             let indent = base + self.indent;
@@ -713,9 +740,17 @@ impl Layout<'_> {
                 self.edits.insert(range.start, (range.end, String::new()));
             }
 
-            self.wrapped_objects
-                .insert(object.span_open().byte_range().start);
-            self.json_entries(&object, indent);
+            match container {
+                MacroArgument::Json(object) => {
+                    self.wrapped_objects
+                        .insert(object.span_open().byte_range().start);
+                    self.json_entries(&object, indent);
+                }
+
+                MacroArgument::Record(fields) => {
+                    self.macro_fields(fields, indent)
+                }
+            }
         }
 
         for (pair, next) in args.pairs().zip(args.iter().skip(1)) {
@@ -814,6 +849,14 @@ impl<'tree> Visit<'tree> for Layout<'_> {
 
         if let syn::MacroDelimiter::Brace(braces) = &invocation.delimiter {
             self.inline_space(invocation.bang_token.span, braces.span.open());
+
+            if !self
+                .wrapped_objects
+                .contains(&braces.span.open().byte_range().start)
+                && let Some(fields) = Fields::from_macro(invocation)
+            {
+                self.macro_fields(fields, self.line_indent(invocation.span()));
+            }
         }
 
         if let Some(object) = json_container(invocation)
@@ -822,6 +865,36 @@ impl<'tree> Visit<'tree> for Layout<'_> {
                 .contains(&object.span_open().byte_range().start)
         {
             self.json_entries(&object, self.line_indent(invocation.span()));
+        }
+
+        if matches!(invocation.delimiter, syn::MacroDelimiter::Paren(_))
+            && invocation.tokens
+                .clone()
+                .into_iter()
+                .last()
+                .is_some_and(
+                    |token| {
+                        matches!(
+                            token,
+                            TokenTree::Group(
+                                group
+                            ) if group.delimiter() == Delimiter::Brace
+                        )
+                    },
+                )
+            && let Ok(record) = invocation.parse_body::<syn::ExprStruct>()
+        {
+            self.inline_space(
+                record.path.span(),
+                record.brace_token.span.open(),
+            );
+
+            for field in &record.fields {
+                if let Some(colon) = field.colon_token {
+                    self.whitespace(field.member.span(), colon.span, "");
+                    self.inline_space(colon.span, field.expr.span());
+                }
+            }
         }
 
         self.macro_spacing(invocation.tokens.clone());
@@ -984,6 +1057,17 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         }
 
         visit::visit_block(self, block);
+    }
+
+    fn visit_pat(&mut self, pattern: &'tree syn::Pat) {
+        if let syn::Pat::Struct(record) = pattern
+            && patterns::expands(pattern)
+            && !skipped(&record.attrs)
+        {
+            self.struct_pattern(record);
+        }
+
+        visit::visit_pat(self, pattern);
     }
 
     fn visit_pat_or(&mut self, pattern: &'tree syn::PatOr) {

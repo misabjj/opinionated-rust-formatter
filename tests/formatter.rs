@@ -588,7 +588,20 @@ fn spaces_braced_macros_without_changing_sql() {
 }
 "#;
 
-    assert_eq!(formatted(source), source.replace("!{", "! {"));
+    let expected = source
+        .replace("!{", "! {")
+        .replace("status:status", "status: status")
+        .replace("payment_method:method", "payment_method: method")
+        .replace(
+            "external_payment_id:payment",
+            "external_payment_id: payment",
+        )
+        .replace(
+            "external_checkout_id:db::raw!",
+            "external_checkout_id: db::raw!",
+        );
+
+    assert_eq!(formatted(source), expected);
 }
 
 #[test]
@@ -968,7 +981,7 @@ fn separates_match_arms_inside_macro_fields() {
 }
 
 #[test]
-fn formats_matches_in_nested_macro_groups_without_rewriting_custom_arrows() {
+fn formats_matches_in_nested_macro_groups_and_map_arrows() {
     let source = r#"fn show() {
     panel! {
         first=>widget!(match mode{1|2=>small,_=>large}),
@@ -983,12 +996,12 @@ fn formats_matches_in_nested_macro_groups_without_rewriting_custom_arrows() {
 
     let expected = r#"fn show() {
     panel! {
-        first=>widget!(match mode {
+        first => widget!(match mode {
             1 | 2 => small,
 
             _ => large
         }),
-        second=>match state {
+        second => match state {
             Some(entry) if ready => entry,
 
             // No current entry.
@@ -1047,4 +1060,98 @@ fn preserves_match_arm_spacing_when_aligning_json_fields() {
 "#;
 
     assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn separates_braced_macro_arguments_and_spaces_field_values() {
+    let source = r#"fn cancel() {
+    query.update_values(db::values! {
+        status:"canceled",
+        ended_at:col("current_period_ends_at"),
+        cancel_at_period_end:false,
+        provider_event_at:now
+    });
+}
+"#;
+
+    let expected = r#"fn cancel() {
+    query.update_values(
+        db::values! {
+            status: "canceled",
+            ended_at: col("current_period_ends_at"),
+            cancel_at_period_end: false,
+            provider_event_at: now
+        }
+    );
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn expands_json_inside_mapped_fields_with_shorthand() {
+    let source = r#"fn page() {
+    render("index", props! {
+        products,
+        filters=>json!({"type":kind.raw, "status":status.raw}),
+        organization=>links(&organization)
+    });
+}
+"#;
+
+    let expected = r#"fn page() {
+    render(
+        "index",
+        props! {
+            products,
+            filters => json!({
+                "type": kind.raw,
+                "status": status.raw
+            }),
+            organization => links(&organization)
+        },
+    );
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn reflows_an_awaited_call_when_macro_fields_move_to_new_lines() {
+    let source = r#"async fn update() {
+    db::transaction(async |connection| {
+        if enabled {
+            asset().update_values(
+                db::values! {deletion_attempts:db::raw!("deletion_attempts+1"),
+                deletion_last_attempt_at:db::raw!("CURRENT_TIMESTAMP"),
+                    deletion_claimed_until:db::raw!(
+                        "CURRENT_TIMESTAMP+INTERVAL '15 minutes'"
+                    )
+                }
+            ).await?;
+        }
+    }).await
+}"#;
+
+    let result = formatted(source);
+    assert!(result.contains("deletion_attempts: db::raw!"));
+}
+
+#[test]
+fn formats_mapped_fields_in_other_macros_without_changing_paths_or_strings() {
+    let source = r#"fn show() {
+    view! {
+        title,
+        data=>serde_json::json!({"caption":"a:b=>c","active":true}),
+        state=>crate::State::Ready
+    }
+}"#;
+
+    let result = formatted(source);
+    assert!(result.contains(
+        "data => serde_json::json!({\n            \"caption\": \"a:b=>c\","
+    ));
+    assert!(result.contains("state => crate::State::Ready"));
 }

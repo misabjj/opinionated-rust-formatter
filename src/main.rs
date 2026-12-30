@@ -216,11 +216,13 @@ fn format_source(
     path: &Path,
     options: &config::Options,
 ) -> Result<String> {
-    let mut output = format_pass(source, path, options)?;
+    let (mut output, expanded_fields) = format_pass(source, path, options)?;
 
     // Shorter lines can let rustfmt finish a previously skipped block.
-    if layout::wrap(&mut output, options.width, options.indent)? {
-        output = format_pass(&output, path, options)?;
+    if layout::wrap(&mut output, options.width, options.indent)?
+        || expanded_fields
+    {
+        (output, _) = format_pass(&output, path, options)?;
         layout::wrap(&mut output, options.width, options.indent)?;
     }
 
@@ -235,7 +237,7 @@ fn format_pass(
     source: &str,
     path: &Path,
     options: &config::Options,
-) -> Result<String> {
+) -> Result<(String, bool)> {
     let settings = format!(
         "max_width={},tab_spaces={},hard_tabs=false,struct_lit_width=0,struct_field_align_threshold=40",
         options.width, options.indent
@@ -278,5 +280,5 @@ fn format_pass(
     written?;
     let formatted = String::from_utf8(result.stdout)?;
 
-    layout::apply_with_width(&formatted, options.indent, options.width)
+    layout::format_layout(&formatted, options.indent, options.width)
 }
