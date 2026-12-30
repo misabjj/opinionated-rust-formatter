@@ -58,12 +58,14 @@ struct Layout<'source> {
 }
 
 fn skipped(attributes: &[Attribute]) -> bool {
-    attributes.iter().any(|attribute| {
-        let path = attribute.path();
-        path.segments.len() == 2
-            && path.segments[0].ident == "rustfmt"
-            && path.segments[1].ident == "skip"
-    })
+    attributes
+        .iter()
+        .any(|attribute| {
+            let path = attribute.path();
+            path.segments.len() == 2
+                && path.segments[0].ident == "rustfmt"
+                && path.segments[1].ident == "skip"
+        })
 }
 
 fn expression(statement: &Stmt) -> Option<&Expr> {
@@ -80,13 +82,13 @@ fn expression(statement: &Stmt) -> Option<&Expr> {
     }
 }
 
-fn methods(mut value: &Expr) -> Vec<Span> {
-    let mut dots = Vec::new();
+fn methods(mut value: &Expr) -> Vec<&syn::ExprMethodCall> {
+    let mut calls = Vec::new();
 
     loop {
         match value {
             Expr::MethodCall(call) => {
-                dots.push(call.dot_token.span);
+                calls.push(call);
                 value = &call.receiver;
             }
 
@@ -94,9 +96,25 @@ fn methods(mut value: &Expr) -> Vec<Span> {
 
             Expr::Await(wait) => value = &wait.base,
 
-            _ => return dots,
+            _ => return calls,
         }
     }
+}
+
+fn split_chain(calls: &[&syn::ExprMethodCall]) -> bool {
+    calls.len() >= 3
+        || (calls.len() == 2
+            && calls
+                .iter()
+                .any(|call| {
+                    call.args
+                        .iter()
+                        .any(|argument| {
+                            matches!(argument, Expr::Closure(_))
+                                && argument.span().start().line
+                                    != argument.span().end().line
+                        })
+                }))
 }
 
 fn json_container(invocation: &syn::Macro) -> Option<Group> {
@@ -231,7 +249,7 @@ fn separate(statement: &Stmt, after: bool) -> bool {
             call.args.iter().any(|arg| matches!(arg, Expr::Closure(_)))
         }
 
-        _ => methods(value).len() >= 3,
+        _ => split_chain(&methods(value)),
     }
 }
 
@@ -266,7 +284,16 @@ impl Layout<'_> {
             .next()
             .unwrap_or_default();
 
-        line.len() - line.trim_start().len()
+        let indent = line.len() - line.trim_start().len();
+        let first = start - line.len() + indent;
+
+        let extra = self
+            .edits
+            .get(&first)
+            .filter(|(end, text)| *end == first && !text.contains('\n'))
+            .map_or(0, |(_, text)| text.len());
+
+        indent + extra
     }
 
     fn binding_breaks(&self, binding: &syn::Local) -> (String, String) {
@@ -432,12 +459,14 @@ impl Layout<'_> {
     }
 
     fn json_chain(&mut self, tokens: &[TokenTree], base: usize) {
-        if !tokens.iter().any(|token| {
-            matches!(
-                token,
-                TokenTree::Punct(dot) if dot.as_char() == '.'
-            )
-        }) {
+        if !tokens
+            .iter()
+            .any(|token| {
+                matches!(
+                    token,
+                    TokenTree::Punct(dot) if dot.as_char() == '.'
+                )
+            }) {
             return;
         }
 
@@ -576,6 +605,34 @@ impl Layout<'_> {
         }
     }
 
+    // Shift only line-leading tokens, never the contents of multiline strings.
+    fn indent_tokens(&mut self, tokens: TokenStream, offset: usize) {
+        for token in tokens {
+            self.indent_token(token.span(), offset);
+
+            if let TokenTree::Group(group) = token {
+                self.indent_tokens(group.stream(), offset);
+                self.indent_token(group.span_close(), offset);
+            }
+        }
+    }
+
+    fn indent_token(&mut self, span: Span, offset: usize) {
+        let start = offset + span.byte_range().start;
+
+        if span.start().line > 1
+            && self.source[..start]
+                .rsplit_once('\n')
+                .is_some_and(|(_, prefix)| prefix.trim().is_empty())
+        {
+            self.edits
+                .entry(start)
+                .or_insert_with(|| (start, String::new()))
+                .1
+                .push_str(&" ".repeat(self.indent));
+        }
+    }
+
     fn chain(&mut self, value: &Expr) {
         let Expr::MethodCall(call) = value else {
             return;
@@ -585,17 +642,17 @@ impl Layout<'_> {
             return;
         }
 
-        let dots = methods(value);
+        let calls = methods(value);
 
-        if dots.len() < 3 {
+        if !split_chain(&calls) {
             return;
         }
 
         let base = self.line_indent(value.span());
         let indent = " ".repeat(base + self.indent);
 
-        for dot in dots {
-            let end = dot.byte_range().start;
+        for method in calls {
+            let end = method.dot_token.span.byte_range().start;
             self.chains.insert(end);
             let prefix = &self.source[..end];
             let start = prefix.trim_end().len();
@@ -605,6 +662,17 @@ impl Layout<'_> {
             }
 
             self.edits.insert(start, (end, format!("\n{indent}")));
+
+            let parens = method.paren_token.span;
+            let arguments = parens.open().byte_range().start
+                ..parens.close().byte_range().end;
+
+            if parens.open().start().line != parens.close().end().line
+                && let Ok(tokens) =
+                    self.source[arguments.clone()].parse::<TokenStream>()
+            {
+                self.indent_tokens(tokens, arguments.start);
+            }
         }
     }
 }

@@ -588,3 +588,49 @@ fn spaces_braced_macros_without_changing_sql() {
 
     assert_eq!(formatted(source), source.replace("!{", "! {"));
 }
+
+#[test]
+fn splits_two_methods_with_a_multiline_closure() {
+    let source = r#"fn checkout() {
+    let id = pref["id"].as_str().filter(|s| {
+        !s.is_empty()
+            && s.len() <= 255
+            && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+    })?;
+}
+"#;
+
+    let expected = r#"fn checkout() {
+    let id = pref["id"]
+        .as_str()
+        .filter(|s| {
+            !s.is_empty()
+                && s.len() <= 255
+                && s.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+        })?;
+}
+"#;
+
+    assert_eq!(formatted(source), expected);
+}
+
+#[test]
+fn indents_nested_closure_chains_without_editing_raw_strings() {
+    let source = r##"fn check() {
+    groups.iter().any(|group| {
+        group.entries.iter().any(|entry| {
+            entry.active && entry.name == r#"first
+second"#
+        })
+    })
+}"##;
+
+    let result = formatted(source);
+    assert!(
+        result.contains(
+            "            group.entries\n                .iter()\n                .any(|entry| {\n                    entry.active"
+        ),
+        "{result}"
+    );
+    assert!(result.contains("first\nsecond"));
+}
