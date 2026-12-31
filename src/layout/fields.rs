@@ -47,6 +47,36 @@ impl Parse for Field {
     }
 }
 
+pub(super) fn macro_expressions(input: ParseStream<'_>) -> syn::Result<Vec<Expr>> {
+    let mut expressions = Vec::new();
+
+    while !input.is_empty() {
+        let expression = if input.peek2(Token![=>])
+            || (input.peek2(Token![:]) && !input.peek2(Token![::]))
+        {
+            let field = input.parse::<Field>()?;
+            field.assignment.ok_or_else(|| input.error("expected a value"))?.1
+        } else {
+            input.parse::<Expr>()?
+        };
+
+        expressions.push(expression);
+
+        if input.peek(Token![if]) {
+            input.parse::<Token![if]>()?;
+            expressions.push(input.parse()?);
+        }
+
+        if input.peek(Token![;]) {
+            input.parse::<Token![;]>()?;
+        } else if !input.is_empty() {
+            input.parse::<Token![,]>()?;
+        }
+    }
+
+    Ok(expressions)
+}
+
 pub(super) struct Fields {
     braces: DelimSpan,
     entries: Punctuated<Field, Token![,]>,

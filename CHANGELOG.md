@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.51
+
+Space all six comparison operators in Rust expressions across macros.
+
 ## 0.1.50
 
 Separate adjacent type definitions, implementations and functions with a blank

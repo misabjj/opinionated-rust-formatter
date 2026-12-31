@@ -3,7 +3,7 @@
   "displayName": "Opinionated Rust Formatter",
   "description": "Format Rust with rustfmt, aligned struct literals, spaced control flow and multiline method chains.",
   "publisher": "misabjj",
-  "version": "0.1.50",
+  "version": "0.1.51",
   "license": "MIT",
   "icon": "icon.png",
   "galleryBanner": { "color": "#3b0b12", "theme": "dark" },

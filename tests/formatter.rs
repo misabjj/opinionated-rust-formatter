@@ -2082,3 +2082,42 @@ mod nested {
     assert!(output.contains("struct Record;\n\n    // Keep this"));
     assert!(output.contains("impl Record {}\n\n    #[test]\n    fn check"));
 }
+
+#[test]
+fn spaces_comparisons_in_rust_and_macro_expressions() {
+    let output = formatted(r#"fn compare() {
+    let allowed = actual==expected && count!=0;
+    checks! {
+        equal: actual==expected,
+        different: actual!=expected,
+        lower: actual<expected,
+        higher: actual>expected,
+        minimum: actual>=expected,
+        maximum: actual<=expected
+    }
+    rules!(active => allowed && count>0);
+    outer!(nested!{valid: values.iter().any(|entry| entry.id==target)});
+    report!{lookup::<Vec<u8>>()!=None, "keep==this", count<<2}
+    #[rustfmt::skip]
+    report!{left==right}
+    let present = matches!(entry, Some(value) if value>=threshold);
+    let data = json!({"valid": test(count<=limit)});
+}"#);
+
+    for operator in ["==", "!=", "<", ">", ">=", "<="] {
+        assert!(output.contains(&format!("actual {operator} expected")), "{output}");
+    }
+    for fragment in [
+        "actual == expected && count != 0",
+        "allowed && count > 0",
+        "entry.id == target",
+        "lookup::<Vec<u8>>() != None",
+        "test(count <= limit)",
+        "report!{left==right}",
+        "value >= threshold",
+        "count<<2",
+        r#""keep==this""#,
+    ] {
+        assert!(output.contains(fragment), "{output}");
+    }
+}

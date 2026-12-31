@@ -13,6 +13,7 @@ syntax-aware layout rules and checks that the result parses.
 | --- | --- |
 | Long lines | Wraps calls, macro arguments and expressions where possible at 80 columns. |
 | Indentation | Uses four spaces by default. Choose two or four in the project settings. |
+| Comparisons | Spaces `==`, `!=`, `<`, `<=`, `>` and `>=` in Rust expressions, including macro arguments and field values. |
 | Conditions | Aligns multiline logical operators and separates control flow from nearby statements. |
 | Method chains | Splits longer chains before each dot and aligns `.await`. |
 | Structs | Expands literals, aligns values and keeps one space before field types. |

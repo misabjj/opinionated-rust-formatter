@@ -223,6 +223,14 @@ impl Layout<'_> {
         self.inline_space(operator, right);
     }
 
+    fn space_binary(&mut self, binary: &syn::ExprBinary) {
+        self.space_around(
+            binary.left.span(),
+            binary.op.span(),
+            binary.right.span(),
+        );
+    }
+
     fn named_field(&mut self, name: Span, colon: Span, value: Span) {
         self.whitespace(name, colon, "");
         self.inline_space(colon, value);
@@ -509,6 +517,18 @@ impl Layout<'_> {
     }
 
     fn macro_spacing(&mut self, tokens: TokenStream) {
+        if tokens.clone().into_iter().any(|token| {
+            matches!(token, TokenTree::Punct(mark)
+                if matches!(mark.as_char(), '=' | '<' | '>'))
+        }) && let Ok(expressions) = fields::macro_expressions.parse2(tokens.clone())
+        {
+            let mut comparisons = MacroComparisons(self);
+
+            for expression in expressions {
+                comparisons.visit_expr(&expression);
+            }
+        }
+
         if tokens
             .clone()
             .into_iter()
@@ -669,6 +689,24 @@ impl Layout<'_> {
                     .push_str(&" ".repeat(columns as usize));
             }
         }
+    }
+}
+
+struct MacroComparisons<'layout, 'source>(&'layout mut Layout<'source>);
+
+impl<'tree> Visit<'tree> for MacroComparisons<'_, '_> {
+    fn visit_expr_binary(&mut self, binary: &'tree syn::ExprBinary) {
+        use syn::BinOp;
+
+        if matches!(
+            binary.op,
+            BinOp::Eq(_) | BinOp::Ne(_) | BinOp::Lt(_) | BinOp::Le(_)
+                | BinOp::Gt(_) | BinOp::Ge(_)
+        ) {
+            self.0.space_binary(binary);
+        }
+
+        visit::visit_expr_binary(self, binary);
     }
 }
 
@@ -924,13 +962,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
                 self.wrap_fallible_chain(&assignment.right);
             }
 
-            Expr::Binary(binary) => {
-                self.space_around(
-                    binary.left.span(),
-                    binary.op.span(),
-                    binary.right.span(),
-                );
-            }
+            Expr::Binary(binary) => self.space_binary(binary),
 
             Expr::Closure(closure) if matches!(*closure.body, Expr::Block(_))
             => {
