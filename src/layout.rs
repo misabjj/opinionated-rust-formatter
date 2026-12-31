@@ -240,8 +240,12 @@ impl Layout<'_> {
         self.separate_declarations(items, |item| {
             matches!(
                 item,
-                Item::Fn(_) | Item::Struct(_) | Item::Impl(_)
-                    | Item::Enum(_) | Item::Trait(_) | Item::Union(_)
+                Item::Fn(_)
+                    | Item::Struct(_)
+                    | Item::Impl(_)
+                    | Item::Enum(_)
+                    | Item::Trait(_)
+                    | Item::Union(_)
             )
         });
     }
@@ -468,6 +472,7 @@ impl Layout<'_> {
 
         if matches!(value, Expr::Binary(_) | Expr::Paren(_)) {
             self.visit_expr(&value);
+
             return;
         }
 
@@ -517,10 +522,12 @@ impl Layout<'_> {
     }
 
     fn macro_spacing(&mut self, tokens: TokenStream) {
-        if tokens.clone().into_iter().any(|token| {
-            matches!(token, TokenTree::Punct(mark)
-                if matches!(mark.as_char(), '=' | '<' | '>'))
-        }) && let Ok(expressions) = fields::macro_expressions.parse2(tokens.clone())
+        if tokens
+            .clone()
+            .into_iter()
+            .any(is_comparison_punctuation)
+            && let Ok(expressions) =
+                fields::macro_expressions.parse2(tokens.clone())
         {
             let mut comparisons = MacroComparisons(self);
 
@@ -692,6 +699,14 @@ impl Layout<'_> {
     }
 }
 
+fn is_comparison_punctuation(token: TokenTree) -> bool {
+    match token {
+        TokenTree::Punct(mark) => matches!(mark.as_char(), '=' | '<' | '>'),
+
+        _ => false,
+    }
+}
+
 struct MacroComparisons<'layout, 'source>(&'layout mut Layout<'source>);
 
 impl<'tree> Visit<'tree> for MacroComparisons<'_, '_> {
@@ -700,9 +715,14 @@ impl<'tree> Visit<'tree> for MacroComparisons<'_, '_> {
 
         if matches!(
             binary.op,
-            BinOp::Eq(_) | BinOp::Ne(_) | BinOp::Lt(_) | BinOp::Le(_)
-                | BinOp::Gt(_) | BinOp::Ge(_)
-        ) {
+            BinOp::Eq(_)
+                | BinOp::Ne(_)
+                | BinOp::Lt(_)
+                | BinOp::Le(_)
+                | BinOp::Gt(_)
+                | BinOp::Ge(_)
+        )
+        {
             self.0.space_binary(binary);
         }
 

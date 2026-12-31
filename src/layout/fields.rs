@@ -47,7 +47,9 @@ impl Parse for Field {
     }
 }
 
-pub(super) fn macro_expressions(input: ParseStream<'_>) -> syn::Result<Vec<Expr>> {
+pub(super) fn macro_expressions(
+    input: ParseStream<'_>,
+) -> syn::Result<Vec<Expr>> {
     let mut expressions = Vec::new();
 
     while !input.is_empty() {
@@ -55,7 +57,11 @@ pub(super) fn macro_expressions(input: ParseStream<'_>) -> syn::Result<Vec<Expr>
             || (input.peek2(Token![:]) && !input.peek2(Token![::]))
         {
             let field = input.parse::<Field>()?;
-            field.assignment.ok_or_else(|| input.error("expected a value"))?.1
+
+            field
+                .assignment
+                .ok_or_else(|| input.error("expected a value"))?
+                .1
         } else {
             input.parse::<Expr>()?
         };

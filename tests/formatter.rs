@@ -2059,7 +2059,8 @@ fn formats_mapped_fields_in_other_macros_without_changing_paths_or_strings() {
 
 #[test]
 fn separates_declarations_and_spaces_json_comparisons() {
-    let output = formatted(r#"#[derive(Clone)]
+    let output = formatted(
+        r#"#[derive(Clone)]
 struct Comment { id: String }
 impl Comment {
     fn payload(self) -> Value {
@@ -2073,7 +2074,8 @@ mod nested {
     impl Record {}
     #[test]
     fn check() {}
-}"#);
+}"#,
+    );
 
     assert!(output.contains("}\n\nimpl Comment"));
     assert!(output.contains("}\n\nasync fn access"));
@@ -2085,7 +2087,8 @@ mod nested {
 
 #[test]
 fn spaces_comparisons_in_rust_and_macro_expressions() {
-    let output = formatted(r#"fn compare() {
+    let output = formatted(
+        r#"fn compare() {
     let allowed = actual==expected && count!=0;
     checks! {
         equal: actual==expected,
@@ -2102,11 +2105,16 @@ fn spaces_comparisons_in_rust_and_macro_expressions() {
     report!{left==right}
     let present = matches!(entry, Some(value) if value>=threshold);
     let data = json!({"valid": test(count<=limit)});
-}"#);
+}"#,
+    );
 
     for operator in ["==", "!=", "<", ">", ">=", "<="] {
-        assert!(output.contains(&format!("actual {operator} expected")), "{output}");
+        assert!(
+            output.contains(&format!("actual {operator} expected")),
+            "{output}"
+        );
     }
+
     for fragment in [
         "actual == expected && count != 0",
         "allowed && count > 0",
