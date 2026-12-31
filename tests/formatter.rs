@@ -177,11 +177,13 @@ fn separates_adjacent_functions_and_keeps_documentation_attached() {
     /// Keep this doc.
     fn second();
 }
+
 impl Example for Action {
     fn first() {}
 
     fn second() {}
 }
+
 fn first() {}
 
 fn second() {}
@@ -246,6 +248,7 @@ fn respects_skip_in_both_spacing_and_width_passes() {
     #[rustfmt::skip]
     fields!{label:"hello",other:arg(2,3)};
 }
+
 trait Runner {
     #[rustfmt::skip]
     fn run(){consume(rows.iter().cloned().collect());}
@@ -2052,4 +2055,30 @@ fn formats_mapped_fields_in_other_macros_without_changing_paths_or_strings() {
         "data => serde_json::json!({\n            \"caption\": \"a:b=>c\","
     ));
     assert!(result.contains("state => crate::State::Ready"));
+}
+
+#[test]
+fn separates_declarations_and_spaces_json_comparisons() {
+    let output = formatted(r#"#[derive(Clone)]
+struct Comment { id: String }
+impl Comment {
+    fn payload(self) -> Value {
+        json!({"canDelete": moderator || self.id==viewer.id.to_string(), "other": {"visible": count!=0}})
+    }
+}
+async fn access() {}
+mod nested {
+    struct Record;
+    // Keep this with the implementation.
+    impl Record {}
+    #[test]
+    fn check() {}
+}"#);
+
+    assert!(output.contains("}\n\nimpl Comment"));
+    assert!(output.contains("}\n\nasync fn access"));
+    assert!(output.contains("moderator || self.id == viewer.id.to_string()"));
+    assert!(output.contains(r#""visible": count != 0"#));
+    assert!(output.contains("struct Record;\n\n    // Keep this"));
+    assert!(output.contains("impl Record {}\n\n    #[test]\n    fn check"));
 }

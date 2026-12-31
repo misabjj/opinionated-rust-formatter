@@ -228,13 +228,23 @@ impl Layout<'_> {
         self.inline_space(colon, value);
     }
 
-    fn separate_functions<Declaration: Spanned>(
+    fn separate_items(&mut self, items: &[Item]) {
+        self.separate_declarations(items, |item| {
+            matches!(
+                item,
+                Item::Fn(_) | Item::Struct(_) | Item::Impl(_)
+                    | Item::Enum(_) | Item::Trait(_) | Item::Union(_)
+            )
+        });
+    }
+
+    fn separate_declarations<Declaration: Spanned>(
         &mut self,
         items: &[Declaration],
-        is_function: impl Fn(&Declaration) -> bool,
+        is_declaration: impl Fn(&Declaration) -> bool,
     ) {
         for pair in items.windows(2) {
-            if is_function(&pair[0]) && is_function(&pair[1]) {
+            if is_declaration(&pair[0]) && is_declaration(&pair[1]) {
                 self.gap(pair[0].span(), pair[1].span(), true);
             }
         }
@@ -405,7 +415,7 @@ impl Layout<'_> {
                 && colon.as_char() == ':'
             {
                 if let Some(start) = value_start.replace(index + 2) {
-                    self.json_chain(&tokens[start..index - 1], field_indent);
+                    self.json_value(&tokens[start..index - 1], field_indent);
                 }
 
                 self.whitespace(previous, key.span(), &field_break);
@@ -428,7 +438,7 @@ impl Layout<'_> {
                 Some(TokenTree::Punct(comma)) if comma.as_char() == ','
             );
 
-            self.json_chain(
+            self.json_value(
                 &tokens[start..tokens.len() - usize::from(trailing)],
                 field_indent,
             );
@@ -437,19 +447,7 @@ impl Layout<'_> {
         self.whitespace(previous, object.span_close(), &line_break(base));
     }
 
-    fn json_chain(&mut self, tokens: &[TokenTree], base: usize) {
-        if !tokens
-            .iter()
-            .any(|token| {
-                matches!(
-                    token,
-                    TokenTree::Punct(dot) if dot.as_char() == '.'
-                )
-            })
-        {
-            return;
-        }
-
+    fn json_value(&mut self, tokens: &[TokenTree], base: usize) {
         let Ok(value) = syn::parse2::<Expr>(
             tokens
                 .iter()
@@ -459,6 +457,11 @@ impl Layout<'_> {
         else {
             return;
         };
+
+        if matches!(value, Expr::Binary(_) | Expr::Paren(_)) {
+            self.visit_expr(&value);
+            return;
+        }
 
         let method_indent = base + self.indent;
         let method_break = line_break(method_indent);
@@ -752,9 +755,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
             return;
         }
 
-        self.separate_functions(&file.items, |item| {
-            matches!(item, Item::Fn(_))
-        });
+        self.separate_items(&file.items);
 
         visit::visit_file(self, file);
         self.separate_imports(&file.items);
@@ -780,12 +781,13 @@ impl<'tree> Visit<'tree> for Layout<'_> {
         visit::visit_item_mod(self, module);
 
         if let Some((_, items)) = &module.content {
+            self.separate_items(items);
             self.separate_imports(items);
         }
     }
 
     fn visit_item_impl(&mut self, implementation: &'tree syn::ItemImpl) {
-        self.separate_functions(&implementation.items, |item| {
+        self.separate_declarations(&implementation.items, |item| {
             matches!(item, ImplItem::Fn(_))
         });
 
@@ -793,7 +795,7 @@ impl<'tree> Visit<'tree> for Layout<'_> {
     }
 
     fn visit_item_trait(&mut self, declaration: &'tree syn::ItemTrait) {
-        self.separate_functions(&declaration.items, |item| {
+        self.separate_declarations(&declaration.items, |item| {
             matches!(item, TraitItem::Fn(_))
         });
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.50
+
+Separate adjacent type definitions, implementations and functions with a blank
+line. Space binary operators in JSON object values.
+
 ## 0.1.49
 
 Added a red variant of the Opinionated Go Formatter icon to the VS Code extension.
